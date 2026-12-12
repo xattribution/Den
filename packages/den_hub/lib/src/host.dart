@@ -892,6 +892,28 @@ class DenHost implements HostLink {
     }
     final rest = segments.skip(3).toList();
     final method = request.method;
+    // Routine fleet checks must never transport every household's setup code.
+    if (rest.length == 1 && rest.first == 'health' && method == 'GET') {
+      return jsonResponse({'online': true});
+    }
+    if (rest.length == 1 && rest.first == 'lookup' && method == 'POST') {
+      final json = await readJsonObject(request, required: true);
+      final url = _publicUrl(json['public_url']);
+      if (url == null || json['public_url'] != url.origin) throw ApiError.invalid('Expected an origin.', field: 'public_url');
+      bool matches(Uri? value) => value != null && value.origin == url.origin;
+      for (final t in _tenants) {
+        if (matches(t.config.publicUrl)) {
+          return jsonResponse({
+            'state': 'attached',
+            'public_url': url.origin,
+            'device': t.den.deviceId,
+            'ready': t.ready || t.den.familyId != null,
+            if (!t.ready && t.den.familyId == null) 'setup_code': t.setupCode,
+          });
+        }
+      }
+      return jsonResponse({'state': _missing.any((l) => matches(l.publicUrl)) ? 'waiting' : 'absent'});
+    }
     if (rest.isEmpty && method == 'GET') {
       return jsonResponse({
         'families': [for (final t in _tenants) _describe(t)],

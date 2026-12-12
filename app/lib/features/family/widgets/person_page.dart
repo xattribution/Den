@@ -10,6 +10,7 @@ import '../../../design/motion.dart';
 import '../../../design/tokens.dart';
 import '../../../design/widgets.dart';
 import '../../../design/words.dart';
+import '../../../platform/cloud_account.dart';
 import '../state/family_actions.dart';
 import '../state/family_needs.dart';
 import '../state/trust_actions.dart';
@@ -135,6 +136,7 @@ class _PersonPageState extends State<PersonPage> {
           reason: (family?.assistant.enabled ?? false) ? null : 'Turn on the AI helper in Settings first',
         ),
     ];
+    if (validCloudOrigin(cloudOrigin)) switches.removeWhere((s) => s.which == KidSwitch.assistant);
     final who = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

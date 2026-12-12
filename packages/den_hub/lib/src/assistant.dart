@@ -113,7 +113,7 @@ class HubAssistant {
   /// What a device sees: the provider and models, whether a key is saved (never the key), the
   /// family's rules, what [actor] has used today (a kid's questions and the captures the hub
   /// read for them count together), and the month's spending, captures included.
-  Map<String, Object?> describe(Member? actor) {
+  Map<String, Object?> describe(Member? actor, {bool personalParent = false}) {
     final p = provider;
     final policy = _policy;
     return {
@@ -128,7 +128,7 @@ class HubAssistant {
       'policy': policy.toJson(),
       if (actor != null)
         'you': {
-          'allowed': p != null && policy.allows(actor),
+          'allowed': p != null && policy.allows(actor) && (!Managed.active || personalParent),
           if (actor.isKid) 'used_today': usage.usedToday(actor.id),
           if (actor.isKid) 'captures_today': usage.capturesToday(actor.id),
           if (actor.isKid) 'daily_limit': policy.kidDailyLimit,
@@ -140,7 +140,7 @@ class HubAssistant {
   /// `GET /api/v1/assistant`, for any device in the family.
   Future<Response> status(Request request) async {
     final c = await auth.check(request);
-    return jsonResponse(describe(c.actor));
+    return jsonResponse(describe(c.actor, personalParent: DeviceAuth.isPersonalParent(c)));
   }
 
   /// `PUT /api/v1/assistant` `{"provider": "anthropic", "key": "sk-ant-...", "models": [...]}`,
@@ -240,6 +240,7 @@ class HubAssistant {
   Future<Response> model(Request request) async {
     final bytes = await _body(request);
     final c = await auth.verify(request, bytes);
+    if (Managed.active) DeviceAuth.parentOf(c, message: 'Hosted Ask is limited to a parent on their own device.');
     final actor = c.actor;
     if (actor == null) throw ApiError(403, 'not_signed_in', 'Sign in on this screen to use the assistant.');
     final policy = _policy;

@@ -6,7 +6,7 @@ The family's calendar, chores, lists and points, in one app on everyone's phone.
 
 ## Start here
 
-**Hosted pilot.** In a configured Den Cloud build, choose **Sign up or sign in**, then **Start family**. If you received an invitation, open it on your device. The [operator guide](docs/cloud-pilot.md) covers the pilot and remaining launch work. There is no public signup URL yet.
+**Hosted pilot.** Read the [Den wiki](docs/wiki/README.md) for account setup, architecture, privacy controls and release checks. Registration is closed by default. Invited adult testers can create a parent account using a pilot code and fictional household data. A family invitation joins an existing household. There is no public signup URL yet.
 
 ### Run your own Den
 

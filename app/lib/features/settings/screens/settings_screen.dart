@@ -187,6 +187,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   detail: 'Families, plan and support',
                   onTap: () => openCloud(context, cloudOrigin),
                 ),
+              if (parent && validCloudOrigin(cloudOrigin) && !DemoSession.active)
+                NavRow(
+                  icon: PhosphorIconsRegular.shieldCheck,
+                  label: 'Privacy and data',
+                  detail: 'Access, correction and account deletion',
+                  onTap: () => openCloud(context, cloudOrigin, privacy: true),
+                ),
               if (parent)
                 NavRow(
                   icon: PhosphorIconsRegular.usersThree,

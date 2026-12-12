@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:den_cloud/enrollment.dart';
 import 'package:den_cloud/portal.dart';
 import 'package:den_cloud/services.dart';
 import 'package:den_cloud/store.dart';
@@ -17,6 +18,7 @@ Future<void> main() async {
     return value;
   }
 
+  final policy = Enrollment.fromEnvironment(env);
   final origin = need('DEN_CLOUD_ORIGIN');
   final uri = Uri.parse(origin);
   final token = need('DEN_CLOUD_TOKEN');
@@ -40,6 +42,14 @@ Future<void> main() async {
   );
   if (providers.all.isEmpty) throw StateError('Configure Google or Apple');
   final db = Store(sqlite3.open(need('DEN_CLOUD_DB')), () => DateTime.now().millisecondsSinceEpoch);
+  db.prune();
+  Timer.periodic(const Duration(minutes: 15), (_) {
+    try {
+      db.prune();
+    } on Object {
+      stderr.writeln('Account cleanup deferred');
+    }
+  });
   final standby = <String>{};
   final nodes = <String, Node>{};
   for (final n in jsonDecode(File(need('DEN_CLOUD_NODES')).readAsStringSync()) as List) {
@@ -89,6 +99,7 @@ Future<void> main() async {
     token,
     (env['DEN_CLOUD_ADMINS'] ?? '').split(',').toSet(),
     int.parse(need('DEN_CLOUD_CREDITS')),
+    policy: policy,
     billing: billing,
     expansion: expansion,
     refunds: env['DEN_WEB_REFUNDS'] == '1',

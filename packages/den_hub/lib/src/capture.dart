@@ -7,6 +7,7 @@ import 'package:den_core/den_core.dart';
 import 'package:shelf/shelf.dart';
 
 import 'context.dart';
+import 'managed.dart';
 import 'device_auth.dart';
 import 'http_util.dart';
 import 'setup.dart' show restrictToOwner;
@@ -68,6 +69,8 @@ class HubCapture {
 
   /// The reader the family set up, within the family's AI budget, or null.
   CaptureReader? reader() {
+    // Also covers add_from_text in the API and MCP.
+    if (Managed.active) return null;
     final s = _saved;
     switch (_kind) {
       case HubReaderKind.claude:
@@ -94,6 +97,7 @@ class HubCapture {
 
   /// What devices see of the reader: never the key.
   HubReaderStatus describe() {
+    if (Managed.active) return HubReaderStatus(kind: HubReaderKind.none, deviceFirst: true, keySaved: false);
     final s = _saved;
     final r = reader();
     return HubReaderStatus(
@@ -143,6 +147,7 @@ class HubCapture {
     final bytes = await _body(request, limit: 64 * 1024);
     final c = DeviceAuth.parentOf(await auth.verify(request, bytes),
         message: 'Only a parent\'s phone can choose what the hub reads with.');
+    if (Managed.active) throw ApiError.denied('Hosted capture is unavailable in the pilot.');
     final json = _json(bytes);
     final kind = HubReaderKind.values.asNameMap()[json['kind']];
     if (kind == null) throw ApiError.invalid('"kind" must be none, claude or home.', field: 'kind');

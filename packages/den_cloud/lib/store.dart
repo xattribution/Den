@@ -1,3 +1,4 @@
+import 'enrollment.dart';
 import 'package:den_hub/den_hub.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -25,6 +26,16 @@ class Store {
       digest TEXT PRIMARY KEY, owner TEXT REFERENCES users, expires INTEGER NOT NULL, csrf TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS flows(
       state TEXT PRIMARY KEY, browser TEXT, provider TEXT, nonce TEXT, verifier TEXT, expires INTEGER);
+    CREATE TABLE IF NOT EXISTS billing_attempts(owner TEXT PRIMARY KEY REFERENCES users);
+    CREATE TABLE IF NOT EXISTS registrations(
+      state TEXT PRIMARY KEY REFERENCES flows ON DELETE CASCADE, digest TEXT NOT NULL,
+      revision TEXT NOT NULL, accepted INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS spent(digest TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS receipts(
+      owner TEXT PRIMARY KEY REFERENCES users, version TEXT NOT NULL, terms TEXT NOT NULL,
+      notice TEXT NOT NULL, accepted INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS flows_expiry ON flows(expires);
+    CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
     CREATE TABLE IF NOT EXISTS nodes(
       name TEXT PRIMARY KEY, capacity INTEGER NOT NULL, accepting INTEGER DEFAULT 1);
     CREATE TABLE IF NOT EXISTS homes(
@@ -57,21 +68,83 @@ class Store {
 
   void audit(String actor, String action, String target, [String reason = '']) =>
       run('INSERT INTO audit(at,actor,action,target,note) VALUES(?,?,?,?,?)', [now, actor, action, target, reason]);
-  String login(OidcIdentity identity) => transaction(() {
-    run(
-      '''INSERT INTO users(id,provider,subject,email) VALUES(?,?,?,?)
-      ON CONFLICT(provider,subject) DO UPDATE SET email=excluded.email''',
-      [randomToken(16), identity.provider, identity.sub, identity.email],
-    );
-    final user = one('SELECT * FROM users WHERE provider=? AND subject=?', [identity.provider, identity.sub])!;
-    if (user['enabled'] != 1) throw Notice('Account paused. Contact support.', 403);
-    final token = randomToken();
+  void prune() => transaction(() {
     run('DELETE FROM sessions WHERE expires<=?', [now]);
-    run('INSERT INTO sessions VALUES(?,?,?,?)', [pkceChallenge(token), user['id'], now + 86400000, randomToken()]);
+    run('DELETE FROM flows WHERE expires<=?', [now]);
+    run('DELETE FROM credits WHERE month<?', [month]);
+  });
+
+  /// Called only after OIDC verification. A returning sign-in cannot create a user.
+  String login(OidcIdentity identity, {RecordMap? registration, Enrollment? policy}) => transaction(() {
+    final existing = one('SELECT * FROM users WHERE provider=? AND subject=?', [identity.provider, identity.sub]);
+    final owner = existing?['id'] ?? randomToken(16);
+    if (existing == null) {
+      if (registration == null ||
+          policy == null ||
+          registration['revision'] != policy.revision ||
+          !policy.invitations.contains(registration['digest']) ||
+          (registration['accepted'] as int) + 600000 <= now) {
+        throw Notice('No account found. Use the same sign-in as before or register with a pilot invitation.', 403);
+      }
+      run('INSERT OR IGNORE INTO spent VALUES(?)', [registration['digest']]);
+      if (db.updatedRows != 1) throw Notice('This pilot invitation has already been used.', 403);
+      run('INSERT INTO users(id,provider,subject,email) VALUES(?,?,?,?)', [
+        owner,
+        identity.provider,
+        identity.sub,
+        identity.email,
+      ]);
+      run('INSERT INTO receipts VALUES(?,?,?,?,?)', [
+        owner,
+        policy.version,
+        policy.terms,
+        policy.notice,
+        registration['accepted'],
+      ]);
+    } else {
+      if (existing['enabled'] != 1) throw Notice('Account paused. Contact support.', 403);
+      run('UPDATE users SET email=? WHERE id=?', [identity.email, owner]);
+    }
+    final token = randomToken();
+    run('INSERT INTO sessions VALUES(?,?,?,?)', [pkceChallenge(token), owner, now + 86400000, randomToken()]);
     return token;
   });
+
+  Map<String, Object?> exportAccount(String id) => {
+    'schema': 'den-account-v1',
+    'generated_ms': now,
+    'account': one('SELECT id,provider,subject,email,customer,paid,promo,enabled FROM users WHERE id=?', [id]),
+    'registration': one('SELECT version,terms,notice,accepted FROM receipts WHERE owner=?', [id]),
+    'shortcuts': rows('SELECT url,label FROM homes WHERE owner=?', [id]),
+    'ai_usage': rows('SELECT month,used FROM credits WHERE owner=?', [id]),
+    'requests': rows('SELECT id,kind,state,opened FROM jobs WHERE owner=?', [id]),
+  };
+
+  bool canErase(String id) =>
+      one(
+        '''SELECT id FROM users WHERE id=? AND customer IS NULL AND paid=0
+    AND NOT EXISTS(SELECT 1 FROM homes WHERE owner=users.id)
+    AND NOT EXISTS(SELECT 1 FROM billing_attempts WHERE owner=users.id)
+    AND NOT EXISTS(SELECT 1 FROM jobs WHERE owner=users.id)
+    AND NOT EXISTS(SELECT 1 FROM audit WHERE actor=users.id)''',
+        [id],
+      ) !=
+      null;
+
+  void eraseUnused(String id, String token) => transaction(() {
+    final current = session(token);
+    if (current?['id'] != id || (current!['expires'] as int) - 86400000 + 300000 <= now) {
+      throw Notice('Sign out and sign back in before deleting your account.', 403);
+    }
+    if (!canErase(id)) throw Notice('Use the deletion request so support can check linked records.');
+    for (final table in ['receipts', 'credits', 'sessions']) {
+      run('DELETE FROM $table WHERE owner=?', [id]);
+    }
+    run("UPDATE audit SET target='removed' WHERE target=?", [id]);
+    run('DELETE FROM users WHERE id=?', [id]);
+  });
   Row? session(String token) => one(
-    '''SELECT u.*,s.csrf FROM users u JOIN sessions s ON u.id=s.owner
+    '''SELECT u.*,s.csrf,s.expires FROM users u JOIN sessions s ON u.id=s.owner
       WHERE digest=? AND expires>? AND enabled=1''',
     [pkceChallenge(token), now],
   );

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:den_cloud/enrollment.dart';
 import 'package:den_cloud/portal.dart';
 import 'package:den_cloud/services.dart';
 import 'package:den_cloud/store.dart';
@@ -19,10 +20,24 @@ void main() {
   const node = 'us.test';
   const google = OidcIdentity(provider: 'google', sub: 'abc', email: 'alex@example.test');
   const apple = OidcIdentity(provider: 'apple', sub: 'xyz', email: 'alex@example.test');
+  final policy = Enrollment(
+    'Den Test',
+    'help@example.test',
+    'https://example.test/terms',
+    'https://example.test/privacy',
+    'v1',
+    {pkceChallenge('a' * 43), pkceChallenge('b' * 43)},
+  );
+  RecordMap grant(String letter) => {
+    'digest': pkceChallenge(letter * 43),
+    'revision': policy.revision,
+    'accepted': now,
+  };
+  String enroll(OidcIdentity who, String code) => store.login(who, policy: policy, registration: grant(code));
   setUp(() {
     now = 1800000000000;
     store = Store(sqlite3.openInMemory(), () => now);
-    token = store.login(google);
+    token = enroll(google, 'a');
     final u = store.session(token)!;
     owner = u['id'];
     csrf = u['csrf'];
@@ -37,8 +52,139 @@ void main() {
     headers: {'cookie': '__Host-den=$token', 'origin': origin, 'content-type': 'application/x-www-form-urlencoded'},
     body: Uri(queryParameters: {'csrf': csrf, ...fields}).query,
   );
+  test('unknown identities cannot sign in, spent codes cannot be replayed or link accounts', () {
+    expect(() => store.login(apple), throwsA(isA<Notice>()));
+    expect(() => store.login(apple, policy: policy, registration: grant('a')), throwsA(isA<Notice>()));
+    expect(
+      () => store.login(apple, policy: policy, registration: {...grant('b'), 'revision': 'old'}),
+      throwsA(isA<Notice>()),
+    );
+    expect(
+      () => store.login(apple, policy: policy, registration: {...grant('b'), 'accepted': now - 600000}),
+      throwsA(isA<Notice>()),
+    );
+    expect(store.rows('SELECT * FROM users'), hasLength(1));
+    expect(store.session(store.login(google))!['id'], owner);
+    expect(store.session(enroll(apple, 'b'))!['id'], isNot(owner));
+  });
+  test('registration checks adult, documents, same origin and code before contacting provider', () async {
+    final client = MockClient((r) async => fail('unexpected network'));
+    final api = Portal(store, Fleet({}, client), origin, SignInProviders(), client, 's' * 40, {}, 10, policy: policy);
+    final fields = {
+      'terms': 'yes',
+      'notice': 'yes',
+      'age': 'adult',
+      'revision': policy.revision,
+      'invite': 'b' * 43,
+      'provider': 'google',
+    };
+    for (final key in fields.keys.where((k) => k != 'provider')) {
+      expect((await api.handle(post('register', {...fields, key: 'no'}))).statusCode, 403, reason: key);
+    }
+    expect((await portal(client).handle(post('register', fields))).statusCode, 403);
+    expect(
+      (await api.handle(
+        Request(
+          'POST',
+          Uri.parse('$origin/register'),
+          headers: {'content-type': 'application/x-www-form-urlencoded', 'origin': 'https://foreign.test'},
+          body: Uri(queryParameters: fields).query,
+        ),
+      )).statusCode,
+      403,
+    );
+    expect(store.rows('SELECT * FROM flows'), isEmpty);
+    for (final path in ['delete-account', 'privacy', 'register']) {
+      final page = await api.handle(Request('GET', Uri.parse('$origin/$path')));
+      expect(page.statusCode, 200);
+      expect(await page.readAsString(), contains('help@example.test'));
+    }
+  });
+  test('account download excludes secrets and unrelated families, requests are deduplicated', () async {
+    final api = portal(MockClient((r) async => fail('unexpected network')));
+    store.reserve(owner, 'Own family', 'private-request', {node});
+    final other = store.session(enroll(apple, 'b'))!;
+    store.reserve(other['id'], 'Other household', 'request', {node});
+    expect((await api.handle(post('export', {'csrf': 'wrong'}))).statusCode, 403);
+    for (final kind in ['deletion', 'deletion', 'restriction', 'correction']) {
+      expect((await api.handle(post('support', {'kind': kind}))).headers['location'], '/privacy');
+    }
+    final result = await api.handle(post('export', {'owner': other['id']}));
+    expect(result.headers['cache-control'], 'no-store');
+    final text = await result.readAsString();
+    final data = jsonDecode(text);
+    expect(data['registration']['version'], 'v1');
+    expect(data['requests'], hasLength(3));
+    expect(data['shortcuts'].single['label'], 'Own family');
+    for (final value in [csrf, token, 'private-request', 'Other household', other['id'], pkceChallenge('a' * 43)]) {
+      expect(text, isNot(contains(value)));
+    }
+    expect((await api.handle(post('erase', {'confirm': 'DELETE'}))).statusCode, 400);
+    expect(store.session(token), isNotNull);
+  });
+  test('unused account erasure needs a fresh session and explicit confirmation and invalidates all sessions', () async {
+    final api = portal(MockClient((r) async => fail('unexpected network')));
+    expect((await api.handle(post('erase', {}))).statusCode, 403);
+    now += 300000;
+    expect((await api.handle(post('erase', {'confirm': 'DELETE'}))).statusCode, 403);
+    final old = token;
+    token = store.login(google);
+    csrf = store.session(token)!['csrf'];
+    expect((await api.handle(post('erase', {'confirm': 'DELETE'}))).statusCode, 200);
+    expect(store.session(old), isNull);
+    expect(store.session(token), isNull);
+    for (final table in ['receipts', 'sessions', 'users']) {
+      expect(store.rows('SELECT * FROM $table'), isEmpty);
+    }
+    expect(() => enroll(google, 'a'), throwsA(isA<Notice>()));
+  });
+  test('operators can reach older and newer requests without exposing billing identifiers', () async {
+    final api = portal(MockClient((r) async => fail('unexpected network')), admins: 'google:abc');
+    for (var i = 1; i <= 51; i++) {
+      store.run("INSERT INTO users(id,provider,subject,email,customer) VALUES(?,'google',?,?,?)", [
+        'id$i',
+        'test$i',
+        'u$i@example.test',
+        'cus_private$i',
+      ]);
+      store.run("INSERT INTO jobs(owner,kind,opened) VALUES(?,'access',?)", ['id$i', now]);
+    }
+    Future<String> reviews(String query) async => (await api.handle(
+      Request('GET', Uri.parse('$origin/admin$query'), headers: {'cookie': '__Host-den=$token'}),
+    )).readAsString();
+    final first = await reviews('');
+    expect(first, contains('Pending reviews (51)'));
+    expect(first, contains('/admin?after=50'));
+    expect(first, isNot(contains('cus_private')));
+    expect(first, isNot(contains('#51 · access')));
+    expect(await reviews('?after=50'), contains('#51 · access'));
+  });
+  test('an interrupted billing setup requires review even without a customer ID', () async {
+    final billing = Billing(store, MockClient((r) async => http.Response('', 503)), 'test', 'price', origin);
+    final attempt = billing.session(store.session(token)!);
+    expect(store.canErase(owner), isFalse);
+    await expectLater(attempt, throwsA(isA<Notice>()));
+    expect(store.canErase(owner), isFalse);
+  });
+  test('housekeeping prunes transient state across restart without expiring active records', () {
+    store.run("INSERT INTO flows VALUES('a','b','c','d','e',?)", [now + 600000]);
+    store.run("INSERT INTO registrations VALUES('a','digest','version',?)", [now]);
+    store.run("INSERT INTO credits VALUES(?,'2000-01',4)", [owner]);
+    store.run("INSERT INTO credits VALUES(?,?,2)", [owner, store.month]);
+    now += 600000;
+    Store(store.db, () => now).prune();
+    for (final table in ['flows', 'registrations']) {
+      expect(store.rows('SELECT * FROM $table'), isEmpty);
+    }
+    expect(store.rows('SELECT * FROM credits'), hasLength(1));
+    expect(store.used(owner), 2);
+    expect(store.session(token), isNotNull);
+    now += 86400000;
+    store.prune();
+    expect(store.rows('SELECT * FROM sessions'), isEmpty);
+  });
   test('matching emails never link accounts and a revoked session stays revoked', () {
-    expect(store.session(store.login(apple))!['id'], isNot(owner));
+    expect(store.session(enroll(apple, 'b'))!['id'], isNot(owner));
     final other = store.login(google);
     expect(store.session(other)!['id'], owner);
     store.operate('admin', 'reset', owner, 'Ticket 18');
@@ -216,7 +362,21 @@ void main() {
       's' * 40,
       {},
       20,
+      policy: policy,
     );
+    final signup = await api.handle(
+      post('register', {
+        'provider': 'google',
+        'age': 'adult',
+        'terms': 'yes',
+        'notice': 'yes',
+        'revision': policy.revision,
+        'invite': 'b' * 43,
+      }),
+    );
+    expect(signup.statusCode, 302);
+    final state = Uri.parse(signup.headers['location']!).queryParameters['state'];
+    expect(store.one('SELECT digest FROM registrations WHERE state=?', [state])!['digest'], pkceChallenge('b' * 43));
     final start = await api.handle(Request('GET', Uri.parse('$origin/login/google')));
     expect(start.statusCode, 302);
     final parameters = Uri.parse(start.headers['location']!).queryParameters;
@@ -262,8 +422,19 @@ void main() {
     final link = Uri.parse(r.headers['location']!);
     expect(link.pathSegments.first, 'setup');
     expect(link.pathSegments.last, opened.single.deviceId);
+    final base = 'http://127.0.0.1:${host.port}/api/v1/host';
+    final headers = {DenHost.secretHeader: HostState.readCliSecret(dir.path)!, 'content-type': 'application/json'};
+    expect((await client.get(Uri.parse('$base/health'))).statusCode, 403);
+    final health = await client.get(Uri.parse('$base/health'), headers: headers);
+    expect(jsonDecode(health.body), {'online': true});
+    final absent = await client.post(
+      Uri.parse('$base/lookup'),
+      headers: headers,
+      body: jsonEncode({'public_url': 'https://other.test'}),
+    );
+    expect(jsonDecode(absent.body), {'state': 'absent'});
     final retry = await api.handle(post('open', {'url': link.origin}));
     expect(retry.headers['location'], link.toString());
     expect(opened, hasLength(1));
-  });
+  }, timeout: const Timeout(Duration(seconds: 90)));
 }

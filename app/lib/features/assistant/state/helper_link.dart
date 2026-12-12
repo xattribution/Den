@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 
 import '../../../app/app_state.dart';
+import '../../../platform/cloud_account.dart';
 import '../../../platform/sync/den_network.dart';
 import '../../../platform/sync/hub_api.dart';
 import '../../../platform/sync/hub_client.dart' show HubException;
@@ -185,6 +186,7 @@ class AssistantScope extends InheritedWidget {
 bool helperOn(AppState app, {required bool linked}) {
   final me = app.den.actor;
   if (me == null || !linked) return false;
+  if (validCloudOrigin(cloudOrigin) && (!me.isParent || app.den.thisDevice?.member != me.id)) return false;
   if (app.wall || app.den.thisDevice?.mode == DeviceMode.shared) return false;
   return app.den.family?.assistant.allows(me) ?? false;
 }

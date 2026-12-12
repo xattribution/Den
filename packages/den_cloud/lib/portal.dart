@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'enrollment.dart';
 import 'package:den_hub/den_hub.dart';
 import 'package:http/http.dart' as http;
 import 'package:shelf/shelf.dart';
@@ -38,7 +39,9 @@ p{margin:6px 0 14px}small{color:#48645e}a{color:#13493d}form{display:flex;gap:8p
 input,button,.action{border-radius:12px;font:inherit;min-height:48px;padding:11px 15px}
 input{min-width:0;flex:1 1 140px;border:1px solid #7a9289}button,.action{background:#153d33;color:white;border:none;cursor:pointer;text-align:center;text-decoration:none;font-weight:600}
 .action{display:block;margin:10px 0}.line{border-top:1px solid #eee;padding:10px 0}details{margin:20px 0}summary{cursor:pointer;font-weight:600}progress{width:100%;accent-color:#198365}
-</style><header><strong>Den</strong><a href="/">My account</a></header><main><h1>${esc(title)}</h1>$html</main></html>''',
+label{display:block;width:100%}select{font:inherit;max-width:100%;min-height:46px;border-radius:8px;background:white;color:inherit}
+label input{max-width:100%}input[type=checkbox]{min-height:auto;width:20px;height:20px;vertical-align:middle;accent-color:#153d33}
+</style><header><strong>Den</strong><a href="/">My account</a></header><main><h1>${esc(title)}</h1>$html</main><footer><a href="/privacy">Privacy and data</a> · <a href="/delete-account">Delete account</a></footer></html>''',
 );
 
 class Portal {
@@ -51,6 +54,7 @@ class Portal {
   final int allowance;
   final Billing? billing;
   final Expansion? expansion;
+  final Enrollment? policy;
   final bool refunds;
   Portal(
     this.db,
@@ -61,6 +65,7 @@ class Portal {
     this.token,
     this.admins,
     this.allowance, {
+    this.policy,
     this.billing,
     this.expansion,
     this.refunds = false,
@@ -100,6 +105,66 @@ class Portal {
     return Uri.splitQueryString(utf8.decode(bytes));
   }
 
+  String get documents => policy == null
+      ? '<p>Enrollment is closed.</p>'
+      : '<p>Operated by ${esc(policy!.controller)} · <a href="mailto:${esc(policy!.contact)}">${esc(policy!.contact)}</a></p>'
+            '<p><a href="${esc(policy!.notice)}" target="_blank" rel="noopener">Privacy notice</a> · <a href="${esc(policy!.terms)}" target="_blank" rel="noopener">Terms</a> · ${esc(policy!.version)}</p>';
+
+  Response register() {
+    final p = policy;
+    if (p == null || p.invitations.isEmpty) throw Notice('New accounts are closed.', 403);
+    return page(
+      'Create a parent account',
+      '''<section>Private pilot for adult testers. Use fictional family data only. Children should not use this pilot.
+    $documents
+    <form method="post" action="/register">
+    ${field('revision', p.revision)}
+    <label>Age group <select name="age" required><option value="">Choose</option><option value="minor">Under 18</option><option value="adult">18 or older</option></select></label>
+    <label>Invitation code <input type="password" name="invite" autocomplete="off" required></label>
+    <label><input type="checkbox" name="terms" value="yes" required> I agree to the terms.</label>
+    <label><input type="checkbox" name="notice" value="yes" required> I’ve read the privacy notice.</label>
+    ${providers.all.map((x) => '<button name="provider" value="${esc(x.id)}">Register with ${esc(x.name)}</button>').join()}
+    </form></section><a href="/">Already registered? Sign in</a>''',
+    );
+  }
+
+  static const requests = {
+    'access': 'Access my data',
+    'portability': 'Transfer my data',
+    'correction': 'Correct my information',
+    'restriction': 'Restrict processing',
+    'objection': 'Object to processing',
+    'withdrawal': 'Withdraw consent',
+    'deletion': 'Request deletion',
+  };
+
+  Response privacy(RecordMap? user, bool deletion) {
+    final csrf = user?['csrf'] as String?;
+    final id = user?['id'] as String?;
+    final jobs = id == null
+        ? <RecordMap>[]
+        : db.rows('SELECT kind,opened,state FROM jobs WHERE owner=? ORDER BY opened DESC', [id]);
+    return page(deletion ? 'Delete your account' : 'Privacy and data', '''
+    <section>$documents
+    <p>Den stores your sign-in ID, email, plan, family shortcuts, monthly AI usage and support requests. Family records live separately on the hub and connected devices.</p>
+    <p>Locked out, invited by someone else or asking for a child? Contact the operator above. Include the request type and a way to reach you. Never send passwords, invitation links or a child’s records by email.</p></section>
+    ${csrf == null ? '<a href="/" class="action">Sign in to manage your account</a>' : '''<section><h2>Download account data</h2>
+    <p>The JSON file includes identifiers and family URLs. Keep it private. It excludes family content, payment history and internal logs. Request access below for a wider review.</p>
+    ${form('export', 'Download JSON', csrf)}</section>'''}
+    <section><h2>Deletion and other requests</h2>
+    <p>Deleting an account is permanent. If you’ve started a family or billing setup, request a review so we can check shared records, subscriptions and any required retention. A request alone does not cancel payments or erase a family. Manage your plan separately on the account page.</p>
+    ${csrf == null ? '' : '''
+    <form action="/support" method="post">${field('csrf', csrf)}
+    <select name="kind" aria-label="Request type">${requests.entries.map((e) => '<option value="${e.key}" ${deletion && e.key == "deletion" ? "selected" : ""}>${e.value}</option>').join()}</select>
+    <button>Submit request</button></form>
+    ${jobs.map((j) => '<div class="line">${esc(requests[j["kind"]] ?? j["kind"])} · ${day(j["opened"] as int)} · ${(j["state"] as String).startsWith("closed-") ? "Review closed" : "Pending"}</div>').join()}
+    ${!admin(user!) && db.canErase(id!) ? '''<details><summary>Delete my unused account now</summary>
+    <p>This removes your account, sessions, registration record and support history from this portal. Backups and operator records may remain under the retention policy. You’ll need a new invitation to return. Sign in within the last five minutes and type DELETE.</p>
+    ${form('erase', 'Permanently delete', csrf, '<input aria-label="Type DELETE" name="confirm" required pattern="DELETE">')}</details>''' : ''}
+    '''}</section>''');
+  }
+
+  String day(int ms) => DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toIso8601String().substring(0, 10);
   Future<Response> route(Request r) async {
     final path = r.url.path;
     final post = r.method == 'POST';
@@ -111,8 +176,12 @@ class Portal {
       return Response.ok('ok');
     }
     final f = post ? await fields(r) : r.url.queryParameters;
-    if (path.startsWith('login/') && !post) {
-      final p = providers.byId(path.substring(6));
+    if (path == 'register' && !post) return register();
+    final signup = path == 'register' && post;
+    if (signup || (path.startsWith('login/') && !post)) {
+      if (signup && (r.headers['origin'] != origin || policy == null)) throw Notice('Registration unavailable.', 403);
+      final digest = signup ? policy!.validate(f) : null;
+      final p = providers.byId(signup ? f['provider'] ?? '' : path.substring(6));
       if (p == null) throw Notice('Sign-in unavailable.');
       final state = randomToken(), browser = randomToken(), nonce = randomToken(), verifier = randomToken();
       final endpoints = await p.endpoints(client, db.now);
@@ -126,6 +195,9 @@ class Portal {
         verifier,
         db.now + 600000,
       ]);
+      if (digest != null) {
+        db.run('INSERT INTO registrations VALUES(?,?,?,?)', [state, digest, policy!.revision, db.now]);
+      }
       return Response.found(
         p.authorizeUrl(
           endpoints,
@@ -146,6 +218,7 @@ class Portal {
       if (flow == null || f['code'] == null) throw Notice('Sign in again from this browser.', 403);
       final p = providers.byId(flow['provider'])!;
       if (p.formPost != post) throw Notice('Invalid callback.', 403);
+      final registration = db.one('SELECT * FROM registrations WHERE state=?', [flow['state']]);
       db.run('DELETE FROM flows WHERE state=?', [flow['state']]);
       final jwt = await p.exchange(
         client,
@@ -161,25 +234,28 @@ class Portal {
         now: db.now,
         acceptPrivateRelay: p.id == appleProvider,
       );
-      return Response.seeOther('/', headers: {'set-cookie': cookie('den', db.login(who), 86400)});
+      return Response.seeOther(
+        '/',
+        headers: {'set-cookie': cookie('den', db.login(who, registration: registration, policy: policy), 86400)},
+      );
     }
     final session = readCookie(r, 'den');
     final u = db.session(session);
+    if (!post && (path == 'privacy' || path == 'delete-account')) return privacy(u, path == 'delete-account');
     if (u == null) {
       if (post) throw Notice('Please sign in again.', 401);
-      return page(
-        'Your family, together.',
-        """<p>Start a family or come back to one you manage. Use the same sign-in each time.</p><section>
+      return page('Your family, together.', """<p>Parent sign-in · Use the same provider each time.</p><section>
         ${providers.all.map((p) => '<a class="action" href="/login/${p.id}">Continue with ${esc(p.name)}</a>').join()}
-        <small>New here? Signing in creates your account. If someone invited you, open their invitation instead.</small></section>""",
-      );
+        <small>Joining someone’s family? Open their family invitation instead.</small></section>
+        ${policy?.invitations.isNotEmpty == true ? '<a href="/register">Create a parent account with a pilot code</a>' : "New accounts are currently closed."}
+        $documents""");
     }
     final id = u['id'] as String, csrf = u['csrf'] as String;
     if (post && (r.headers['origin'] != origin || f['csrf'] != csrf)) {
       throw Notice('Reload this page and try again.', 403);
     }
     if (!post) {
-      if (path == 'admin' && admin(u)) return operations(u);
+      if (path == 'admin' && admin(u)) return operations(u, int.tryParse(f['after'] ?? '') ?? 0);
       if (path == 'return' && billing != null && u['customer'] != null) {
         await billing!.refresh(id, u['customer']);
         return Response.seeOther('/');
@@ -212,14 +288,30 @@ class Portal {
           db.run('DELETE FROM sessions WHERE digest=?', [pkceChallenge(session)]);
         }
         return Response.seeOther('/', headers: {'set-cookie': cookie('den', '', 0)});
+      case 'export':
+        return Response.ok(
+          jsonEncode(db.exportAccount(id)),
+          headers: {
+            'content-type': 'application/json',
+            'content-disposition': 'attachment; filename="den-account.json"',
+          },
+        );
+      case 'erase':
+        if (admin(u) || f['confirm'] != 'DELETE') throw Notice('Cannot confirm deletion.', 403);
+        db.eraseUnused(id, session);
+        return page(
+          'Account deleted',
+          '<p>Your portal account was removed.</p>',
+        ).change(headers: {'set-cookie': cookie('den', '', 0)});
       case 'support':
         final kind = f['kind'];
+        final back = requests.containsKey(kind) ? '/privacy' : '/';
         if (db.one("SELECT id FROM jobs WHERE owner=? AND kind=? AND state NOT LIKE 'closed-%'", [id, kind]) != null) {
-          return Response.seeOther('/');
+          return Response.seeOther(back);
         }
-        if (!{'refund', 'recovery', 'deletion'}.contains(kind)) throw Notice('Invalid request.');
+        if (!{'refund', 'recovery', ...requests.keys}.contains(kind)) throw Notice('Invalid request.');
         db.run('INSERT INTO jobs(owner,kind,opened) VALUES(?,?,?)', [id, kind, db.now]);
-        return Response.seeOther('/');
+        return Response.seeOther(back);
       case 'refund-review':
       case 'refund-confirm':
         if (!admin(u) || billing == null || !refunds) throw Notice('Forbidden.', 403);
@@ -270,14 +362,14 @@ class Portal {
     <p>$allowance AI requests per month across your families. A conversation can use several requests.</p>
     ${paid ? '<progress value="${db.used(id)}" max="$allowance"></progress><small>${db.used(id)} of $allowance used this month</small>' : ""}
     ${billing == null ? "<small>Checkout is not available yet.</small>" : form("billing", u["customer"] == null ? "Review pricing" : "Billing and plans", csrf)}
-    </section><details><summary>Account and support</summary>
+    </section><p><a href="/privacy">Download data or manage privacy requests</a></p><details><summary>Account and support</summary>
     ${form("logout-all", "Sign out all account sessions", csrf)}
     <small>This leaves family devices connected. Remove those in Family.</small>
-    ${["recovery", "refund", "deletion"].map((k) => jobs.any((j) => j["kind"] == k) ? "<p>Pending ${esc(k)} request</p>" : form("support", "Request ${esc(k)} review", csrf, field("kind", k))).join()}
+    ${["recovery", "refund"].map((k) => jobs.any((j) => j["kind"] == k) ? "<p>Pending ${esc(k)} request</p>" : form("support", "Request ${esc(k)} review", csrf, field("kind", k))).join()}
     </details>${form("logout", "Sign out", csrf)}${admin(u) ? '<a href="/admin">Operations</a>' : ""}''');
   }
 
-  Response operations(RecordMap u) {
+  Response operations(RecordMap u, int after) {
     String control(String action, String target, String label) => form(
       'operate',
       label,
@@ -298,10 +390,14 @@ class Portal {
         '<section><strong>${esc(n["name"])}</strong> · ${n["filled"]} / ${n["capacity"]} families · ${on ? "Accepting" : "Draining"}${control(on ? "drain" : "resume", n["name"], on ? "Pause placement" : "Resume placement")}</section>',
       );
     }
-    out.write('<h2>Pending reviews</h2>');
-    for (final j in db.rows(
-      "SELECT j.*,u.email,u.customer FROM jobs j JOIN users u ON j.owner=u.id WHERE state NOT LIKE 'closed-%' ORDER BY j.id LIMIT 100",
-    )) {
+    final pending = db.one("SELECT count(*) AS n FROM jobs WHERE state NOT LIKE 'closed-%'")!['n'];
+    out.write('<h2>Pending reviews ($pending)</h2>');
+    if (after > 0) out.write('<a href="/admin">Oldest first</a>');
+    final batch = db.rows(
+      "SELECT j.*,u.email,u.customer FROM jobs j JOIN users u ON j.owner=u.id WHERE state NOT LIKE 'closed-%' AND j.id>? ORDER BY j.id LIMIT 51",
+      [after],
+    );
+    for (final j in batch.take(50)) {
       if (refunds && billing != null && j['kind'] == 'refund' && j['state'] == 'open' && j['customer'] != null) {
         out.write(
           form(
@@ -313,9 +409,10 @@ class Portal {
         );
       }
       out.write(
-        '<section>#${j["id"]} · ${esc(j["kind"])} · ${esc(j["state"])} · ${esc(j["email"])}<p>Billing ID ${esc(j["customer"] ?? "none")}</p><small>Complete the provider or support action first. Closing only updates this ticket.</small>${control("resolve", j["id"].toString(), "Close ticket")}</section>',
+        '<section>#${j["id"]} · ${esc(j["kind"])} · ${esc(j["state"])} · ${esc(j["email"])}<p>Received ${day(j["opened"] as int)} UTC · ${(db.now - (j["opened"] as int)) ~/ 86400000} days ago</p>${j["kind"] == "refund" ? "Billing ID ${esc(j["customer"] ?? "none")}" : ""}<small>Complete the provider or support action first. Closing only updates this ticket.</small>${control("resolve", j["id"].toString(), "Close ticket")}</section>',
       );
     }
+    if (batch.length > 50) out.write('<a href="/admin?after=${batch[49]["id"]}">More requests</a>');
     out.write('<h2>Accounts</h2>');
     for (final a in db.rows('SELECT * FROM users ORDER BY rowid DESC LIMIT 100')) {
       out.write(

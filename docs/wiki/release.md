@@ -1,0 +1,39 @@
+[Handbook](README.md) / Release review
+
+# Privacy and child safety release checklist
+
+**Current decision — hold public enrollment.** This engineering checklist is neither a published privacy notice nor a determination of legal compliance. It covers selected US, EU and UK issues. Recheck law, guidance, contracts and store requirements for each launch market on the date of release. Assign a named reviewer and attach dated, access-controlled evidence to every decision.
+
+## Decide who can use Den
+
+Den's chores, rewards, household profiles and voice features make child use foreseeable. Advertising the app to parents or requiring an adult payer does not settle whether a service is child-directed. Distinguish information entered by a parent about a child from information collected directly from a child, including device identifiers and voice. Review both.
+
+| Entry point | Enforced today | Required release evidence |
+| --- | --- | --- |
+| Create portal account | Same-origin POST, one-use pilot code, 18+ declaration, versioned terms and separate notice acknowledgement | Market-specific capacity to contract, age assurance proportionate to risk, accessible alternative, approved terms, immutable receipt archive and change process |
+| Sign in or join by link | Existing identity or family invitation flows | Assess collection before login and during invite delivery. Verify eligibility before optional SDKs or user tracking. Cover shared devices and non-payers. |
+| Create child profile or approve child device | Household role and device rules | Where required, verifiable parental consent before covered collection, direct notice, authority checks, revocation, parent review and safe handling of contested access |
+| Ask, voice and capture | Managed model endpoint requires personal parent device. Managed hub reader disabled | Verify the OS speech path, local readers, uploaded media, parent prompts and third-party models. Require specific disclosure and approved purpose. Keep child model and voice use off until cleared. |
+| Share, sync or connect MCP | Family permissions and paid feature checks | Per-recipient scope, visibly named recipients, expiry, revocation and proof of downstream handling. Test private events and child data across homes. |
+| Pay, cancel or refund | Web billing integration and support queue | Adult purchase controls, clear recurring terms, cancellation, trial notices, tax and refund rules by market. Confirm store-specific purchase and restore paths. |
+
+The adult band is a conservative pilot product choice. It is not a universal digital consent age. No child consent ledger or guardian verification service ships here. Do not infer consent from a payment, a parent role, an invite, OAuth or acceptance of terms.
+
+## Regional decisions
+
+- **EEA.** Review territorial scope, controller and processor roles, purpose-specific lawful bases and any special-category conditions. Under GDPR Article 8 the child consent threshold for an information society service offered directly to a child applies where consent is the basis. The default is 16 and Member States can lower it to no less than 13. Map local rules and reasonable parental authorization checks. Assess national ePrivacy requirements separately. See [GDPR Articles 3, 5–9, 12–22, 25, 28, 30, 32–37 and 44 onward](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng/) and [EDPB age assurance guidance](https://www.edpb.europa.eu/system/files/documents/2025-04/edpb_statement_20250211ageassurance_v1-2_en.pdf).
+- **United Kingdom.** Review UK GDPR, applicable domestic amendments, PECR and the [ICO Children's Code](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/childrens-information/childrens-code-guidance-and-resources/age-appropriate-design-a-code-of-practice-for-online-services/code-standards/). Evaluate likely child access. Use child-readable notices, high privacy defaults, visible parental monitoring and sharing controls. Check whether other online safety duties apply.
+- **United States.** Have counsel classify each experience under [COPPA](https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions) and the [amended rule](https://www.ftc.gov/news-events/news/press-releases/2025/01/ftc-finalizes-changes-childrens-privacy-rule-limiting-companies-ability-monetize-kids-data). Review child-directed and actual-knowledge triggers for under-13s, limited exceptions, parental rights, separate authorization for covered disclosures, security program and retention limits. Keep advertising and third-party tracking out of the pilot.
+- **US states.** Document applicability by state, data category and thresholds. Evaluate children's privacy, teen protections, biometric or voice processing, consumer health data, data broker rules, targeted advertising, opt-out signals, appeals, breach notifications and subscription renewals. Use [California's privacy agency](https://cppa.ca.gov/faq) as one starting point. Do not assume a small business exemption covers every jurisdiction.
+- **Stores.** Verify [Apple review rules](https://developer.apple.com/app-store/review/guidelines/), [Apple account deletion and token revocation](https://developer.apple.com/support/offering-account-deletion-in-your-app/), [Google Play account deletion](https://support.google.com/googleplay/android-developer/answer/13327111) and [Google user data requirements](https://support.google.com/googleplay/android-developer/answer/10144311). Test in-app initiation, external deletion URL, identity-token revocation, linked records, store disclosures, age targeting and SDK inventory. A support form alone cannot prove completion.
+
+## Evidence to collect before launch
+
+- [ ] **Product and legal** sign a market matrix with countries, states, languages, minimum ages, child eligibility, purposes, lawful bases, prior consent triggers, rights deadlines, appeals, retention and incident reporting. Restrict rollout to approved markets.
+- [ ] **Privacy lead** completes the processing register and child-focused impact assessment before real data. Assess whether a DPO, representatives or regulator consultation are required. For each risk record the affected person, necessity, safer alternative, severity, likelihood, mitigation, residual risk, owner and review date.
+- [ ] **Design** tests age-appropriate explanations and withdrawal. Demonstrate that a child can tell when an adult can see activity. Eliminate pressure to share data to earn rewards. Provide accessible free alternatives for optional processing.
+- [ ] **Engineering** builds a minimal authorization record where needed. Keep guardian reference, child pseudonym, verification method and result, purposes, recipients, notice version, grant time, expiry and revocation. Avoid storing raw identity documents. Test every endpoint after withdrawal and during outages.
+- [ ] **Vendor owner** records provider, region, subcontractors, role, contractual limits, retention, data use for training, deletion proof, security guarantees and transfer mechanism. Include AI, speech, sign-in, hosting, CDN, crash reporting, email, analytics and payments.
+- [ ] **Operations** exercises access, correction, objection, withdrawal, restriction, portability, deletion and breach drills. Verify retained copies, handling of another parent's rights and inaccessible accounts. Approve an enforceable retention schedule and exceptions.
+- [ ] **Security** reviews account recovery, operator MFA and roles, device trust, least privilege, rate limits, encryption, key rotation, log redaction, dependency inventory and cross-family isolation. Test every public route including alternate hosts.
+- [ ] **Release owner** archives dated sign-off, service configuration, test results, vendor approvals and unresolved risk acceptances. Reopen review for a new region, SDK, model, sharing destination or purpose.

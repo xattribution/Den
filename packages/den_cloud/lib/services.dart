@@ -15,14 +15,11 @@ class Fleet {
   final Map<String, Node> nodes;
   final http.Client client;
   Fleet(this.nodes, this.client);
-  Future<Map> _call(Node node, [String? url]) async {
+  Future<Map> _call(Node node, String action, [String? url]) async {
     final secret = HostState.readCliSecret(node.data);
     if (secret == null || secret.isEmpty) throw Notice('This server is starting. Try again soon.', 503);
     final request =
-        http.Request(
-            url == null ? 'GET' : 'POST',
-            Uri.parse('http://127.0.0.1:${node.port}/api/v1/host${url == null ? "" : "/families"}'),
-          )
+        http.Request(url == null ? 'GET' : 'POST', Uri.parse('http://127.0.0.1:${node.port}/api/v1/host/$action'))
           ..followRedirects = false
           ..headers[DenHost.secretHeader] = secret;
     if (url != null) {
@@ -43,7 +40,7 @@ class Fleet {
     await Future.wait(
       nodes.entries.map((e) async {
         try {
-          if ((await _call(e.value))['families'] is List) online.add(e.key);
+          if ((await _call(e.value, 'health'))['online'] == true) online.add(e.key);
         } on Object {
           /* Skip unresponsive hosts. */
         }
@@ -56,19 +53,18 @@ class Fleet {
     final url = home['url'] as String;
     final node = nodes[home['node']];
     if (node == null) throw Notice('Server under maintenance.', 503);
-    final snapshot = await _call(node);
-    final existing = (snapshot['families'] as List)
-        .cast<Map>()
-        .where((e) => e['public_url'] == url || e['public_url'] == '$url/')
-        .firstOrNull;
-    if (existing == null &&
-        (snapshot['waiting'] as List).any((e) => e['public_url'] == url || e['public_url'] == '$url/')) {
-      throw Notice('Your family is still loading. Please try again.', 503);
+    final snapshot = await _call(node, 'lookup', url);
+    final Map log;
+    switch (snapshot['state']) {
+      case 'attached':
+        log = snapshot;
+      case 'absent' when home['device'] == null:
+        log = await _call(node, 'families', url);
+      case 'waiting':
+        throw Notice('Your family is still loading. Please try again.', 503);
+      default:
+        throw Notice('Your existing server is unavailable. Contact support.', 503);
     }
-    if (existing == null && home['device'] != null) {
-      throw Notice('Your existing server is unavailable. Contact support.', 503);
-    }
-    final log = existing ?? await _call(node, url);
     if (log['public_url'] != url && log['public_url'] != '$url/') throw Notice('Server address mismatch.', 503);
     final device = log['device'];
     if (device is! String || device.isEmpty) throw Notice('Waiting for a server identity.', 503);
@@ -166,6 +162,9 @@ class Billing {
     final id = user['id'] as String;
     var customer = user['customer'] as String?;
     if (customer == null) {
+      // A timeout can leave a remote customer without a local customer ID.
+      // Require manual reconciliation before erasure even in that case.
+      store.run('INSERT OR IGNORE INTO billing_attempts VALUES(?)', [id]);
       final created = await _stripe(
         'customers',
         body: {'email': user['email'] as String, 'metadata[den]': id},

@@ -140,11 +140,14 @@ class DeviceAuth {
   /// the family can name any member it likes; den_net's [DeviceRequest] takes a hub at its word
   /// for whom it acts for, which is enough for reading but not for trust).
   static DeviceRequestCheck parentOf(DeviceRequestCheck c, {String message = 'Only a parent\'s own phone can do that.'}) {
-    final actor = c.actor, device = c.device!;
-    if (actor == null || !actor.isParent || device.mode == DeviceMode.shared || device.member != actor.id) {
-      throw ApiError.denied(message);
-    }
+    if (!isPersonalParent(c)) throw ApiError.denied(message);
     return c;
+  }
+
+  /// A parent role on a shared screen is insufficient for sensitive actions.
+  static bool isPersonalParent(DeviceRequestCheck c) {
+    final actor = c.actor, device = c.device;
+    return actor != null && actor.isParent && device != null && device.mode != DeviceMode.shared && device.member == actor.id;
   }
 
   /// [check], for a parent acting on their own device. Throws `403` for anyone else.

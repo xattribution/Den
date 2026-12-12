@@ -8,6 +8,7 @@ import '../../../design/layout.dart';
 import '../../../design/motion.dart';
 import '../../../design/tokens.dart';
 import '../../../design/widgets.dart';
+import '../../../platform/cloud_account.dart';
 import '../../../platform/sync/hub_client.dart';
 import '../../family/family.dart';
 import '../state/assistant_hub.dart';
@@ -148,6 +149,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final trust = app.allowsTrust(DenAction.manageFamily);
     final policy = app.den.family?.assistant ?? const AssistantPolicy();
     final setup = _setup;
+    final hosted = setup?.managed == true || validCloudOrigin(cloudOrigin);
     final company = assistantCompany(setup?.provider ?? _provider) ?? (setup?.provider == 'ollama' ? null : 'Anthropic, or the company you choose');
     final asking = _asking;
 
@@ -226,11 +228,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       children: [
                         FaceStack(faces: [for (final m in app.den.members) if (m.isParent) DenAvatar(m, size: 26)]),
                         const SizedBox(width: Sp.m),
-                        Expanded(child: Text('Parents, always', style: t.body(c.ink))),
+                        Expanded(child: Text(hosted ? 'Parents on their own devices only' : 'Parents, always', style: t.body(c.ink))),
                       ],
                     ),
                   ),
-                  for (final m in eligible)
+                  for (final m in hosted ? <Member>[] : eligible)
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -256,7 +258,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: DenLayout.headingInset),
             child: Text(
-              groups.assistantFrom == Tier.preReader
+              hosted
+                  ? 'Only use made-up family information in this pilot. Voice input may also use your device’s speech service.'
+                  : groups.assistantFrom == Tier.preReader
                   ? 'Every kid can get the AI helper.'
                   : "Kids under ${groups.label(groups.assistantFrom).split(' ').first} don't get the AI helper. Change it in Settings, Family, Age groups.",
               style: t.meta(c.ink2),
@@ -266,7 +270,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
             title: 'Limits',
             child: Column(
               children: ruled([
-                _Count(
+                if (!hosted) _Count(
                   label: 'Questions a kid can ask a day',
                   value: '${policy.kidDailyLimit}',
                   onLess: trust && policy.kidDailyLimit > 1 ? () => _policy(_with(policy, limit: policy.kidDailyLimit - 5 < 1 ? 1 : policy.kidDailyLimit - 5)) : null,

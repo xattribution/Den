@@ -137,6 +137,20 @@ void main() {
     await f.toHub();
   }
 
+  if (Platform.environment['DEN_MANAGED'] == '1') {
+    test('managed hub refuses child prompts and disables the capture reader', () async {
+      await policy(AssistantPolicy(enabled: true, members: {f.id('Maya')}));
+      final status = await signed(mayaPhone, 'GET', '/api/v1/assistant');
+      expect((status.body['you'] as Map)['allowed'], isFalse);
+      final parent = await signed(f.phone, 'GET', '/api/v1/assistant');
+      expect((parent.body['you'] as Map)['allowed'], isTrue);
+      expect((await model(mayaPhone, ask(said))).status, 403);
+      expect((await signed(f.phone, 'PUT', '/api/v1/capture/reader', body: {'kind': 'claude', 'key': key})).status, 403);
+      expect(sent, isEmpty);
+    });
+    return;
+  }
+
   test('off by default, and only a parent\'s own phone chooses who runs it', () async {
     final status = await signed(f.phone, 'GET', '/api/v1/assistant');
     expect(status.status, 200, reason: status.text);
