@@ -88,6 +88,34 @@ List<ActionSpec> familyActions() => [
         run: _updateFamily,
       ),
       ActionSpec(
+        name: 'family.save_seating_table',
+        mcpName: 'save_seating_table',
+        title: 'Change the seating chart',
+        description: 'Add, change or remove one table shared with everyone in the family.',
+        input: S.input({
+          'table': S.string('Table id. Leave out for a new table.'),
+          'revision': S.string('The revision shown when editing or removing a table.'),
+          'name': S.string('Table name.', minLength: 1, maxLength: 60),
+          'seats': S.array(
+            S.string('A member id, guest:Name or an empty string for an empty seat.', maxLength: 80),
+            'Seats in order.',
+            minItems: 2,
+            maxItems: 16,
+          ),
+          'remove': S.boolean('Remove the table.'),
+        }),
+        output: S.output({'table_id': Out.str('The table.')}),
+        scopes: const {Scope.admin},
+        needs: const [DenAction.manageFamily],
+        effect: Effect.destructive,
+        confirm: Confirm.client,
+        // Guest names belong on the family's devices, outside the automation tools.
+        surfaces: const {Surface.app},
+        engine: const {'saveSeatingTable'},
+        example: const {'name': 'Dinner', 'seats': ['', 'guest:Sam']},
+        run: _saveSeatingTable,
+      ),
+      ActionSpec(
         name: 'family.save_member',
         mcpName: 'save_member',
         title: 'Add someone or change their details',
@@ -236,6 +264,20 @@ Future<ActionResult> _deleteCategory(ActionContext c, ActionInput a) async {
   final category = _category(c, a.str('category', required: true)!);
   await c.den.deleteCategory(category.id);
   return ActionResult('Removed the category ${category.name}.', {'ok': true, 'category_id': category.id});
+}
+
+Future<ActionResult> _saveSeatingTable(ActionContext c, ActionInput a) async {
+  final remove = a.flag('remove') ?? false;
+  final seats = a.list('seats');
+  if (!remove && seats == null) throw ActionError('Choose the seats.', field: 'seats');
+  final id = await c.den.saveSeatingTable(
+    table: a.str('table'),
+    revision: a.str('revision'),
+    name: a.str('name', required: !remove),
+    seats: seats?.map((s) => s == '' ? null : s as String?).toList(),
+    remove: remove,
+  );
+  return ActionResult(remove ? 'Removed the table.' : 'Saved the table.', {'table_id': id});
 }
 
 Future<ActionResult> _updateFamily(ActionContext c, ActionInput a) async {

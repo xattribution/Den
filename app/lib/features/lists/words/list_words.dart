@@ -109,10 +109,25 @@ String kindWords(ListKind kind) => switch (kind) {
   ListKind.meal => 'Meals',
 };
 
-/// The first pinned shopping list, else the first shopping list: where groceries go.
-ListState? groceriesList(Den den) {
-  final shopping = den.lists.where((l) => l.list.kind == ListKind.shopping).toList();
-  return shopping.where((l) => l.list.pinned).firstOrNull ?? shopping.firstOrNull;
+/// The same household list the engine uses for meal ingredients.
+ListState? groceriesList(Den den) => den.defaultGroceries;
+
+/// Use the action's actual additions and duplicates. A parent who asks for
+/// "3 milk" when milk is on the list should never hear we added three more.
+String addedItemsMessage(Map<String, Object?> data, {String? title, bool shopping = true}) {
+  List<NewItem> read(String key) => [
+        for (final item in data[key] as List? ?? const [])
+          (text: item['text'] as String, qty: item['qty'] as String?, store: item['store'] as String?),
+      ];
+  final added = read('items');
+  final already = read('already');
+  final stores = {for (final i in added) i.store};
+  final at = shopping && stores.length == 1 && stores.single != null ? ' at ${stores.single}' : '';
+  final where = title == null ? '' : ' to $title';
+  return [
+    if (added.isNotEmpty) 'Added ${itemNames(added)}$where$at',
+    if (already.isNotEmpty) "${itemNames(already)} ${already.length == 1 ? 'is' : 'are'} already on the list",
+  ].join('. ');
 }
 
 /// Open items as plain text, grouped by store on shopping lists:

@@ -58,11 +58,9 @@ class _TodayGroceriesState extends State<TodayGroceries> {
     if (result == null || !mounted) return false;
     // "@Costco" moves the chip, so the next things go there too.
     final typed = read.lastWhere((i) => i.store != null, orElse: () => read.last).store;
-    final stores = {for (final i in items) i.store};
-    final at = stores.length == 1 && stores.single != null ? ' at ${stores.single}' : '';
     setState(() {
       if (typed != null) _store = typed;
-      _added = ('Added ${itemNames(read)} to $title$at', result.receipt);
+      _added = (addedItemsMessage(result.data, title: title), result.receipt);
     });
     return true;
   }

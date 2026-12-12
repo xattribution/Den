@@ -12,6 +12,7 @@ import '../../design/widgets.dart';
 import '../../platform/sync/hub_client.dart' show HubException;
 import '../family/family.dart' show ConfirmPanel;
 import 'linked_families.dart';
+import 'share_line.dart';
 import 'state/link_actions.dart';
 
 /// One linked family (`/settings/linked/:id`): what they share with this family (their
@@ -36,8 +37,6 @@ class _LinkedFamilyScreenState extends State<LinkedFamilyScreen> {
   bool _busy = false;
   String? _url;
   bool _copied = false;
-
-  static const Map<ShareLevel?, String> _levels = {null: 'Off', ShareLevel.see: 'See', ShareLevel.edit: 'Change'};
 
   Future<void> _share(String what, ShareLevel? level) async {
     final den = DenScope.read(context).den;
@@ -86,11 +85,18 @@ class _LinkedFamilyScreenState extends State<LinkedFamilyScreen> {
     final den = app.den;
     final link = den.familyLink(widget.id);
     if (link == null || link.status == LinkStatus.ended) {
-      return DenPage(title: 'Linked family', children: [
-        EmptyState(message: 'This link was ended.', actionLabel: 'Linked families', onAction: () => context.go('/settings/linked')),
-      ]);
+      return DenPage(
+        title: 'Linked family',
+        children: [
+          EmptyState(
+            message: 'This link was ended.',
+            actionLabel: 'Linked families',
+            onAction: () => context.go('/settings/linked'),
+          ),
+        ],
+      );
     }
-    final parent = app.allows(DenAction.manageFamily);
+    final parent = app.allowsTrust(DenAction.manageFamily);
     final waiting = link.status == LinkStatus.waiting;
     final who = linkedFamilyName(link.name);
     final theirs = link.theirs;
@@ -101,9 +107,17 @@ class _LinkedFamilyScreenState extends State<LinkedFamilyScreen> {
               if (o.event.link == link.id) o,
           ].take(8).toList()
         : const <Occurrence>[];
-    final lists = [for (final l in den.lists) if (l.list.link == link.id) l];
-    final mine = [for (final l in den.lists) if (l.list.link == null) l];
+    final lists = [
+      for (final l in den.lists)
+        if (l.list.link == link.id) l,
+    ];
+    final mine = [
+      for (final l in den.lists)
+        if (l.list.link == null && l.list.space == Space.family) l,
+    ];
     final share = link.share;
+    final visible = {Shared.calendar, for (final l in mine) l.list.id};
+    final inactive = share.keys.where((id) => !visible.contains(id));
     final f = app.formats;
     return DenPage(
       title: waiting ? 'Waiting for the other family' : who,
@@ -155,7 +169,9 @@ class _LinkedFamilyScreenState extends State<LinkedFamilyScreen> {
                     ]),
                   ),
           ),
-        if (!waiting && theirs.containsKey(Shared.calendar) && theirs[Shared.calendar] == ShareLevel.edit &&
+        if (!waiting &&
+            theirs.containsKey(Shared.calendar) &&
+            theirs[Shared.calendar] == ShareLevel.edit &&
             app.allows(DenAction.editEvents))
           Align(
             alignment: Alignment.centerLeft,
@@ -180,8 +196,7 @@ class _LinkedFamilyScreenState extends State<LinkedFamilyScreen> {
               ]),
             ),
           ),
-        if (!waiting && theirs.isEmpty)
-          EmptyState(compact: true, message: '$who isn\'t sharing anything with you yet.'),
+        if (!waiting && theirs.isEmpty) EmptyState(compact: true, message: '$who isn\'t sharing anything with you yet.'),
         if (parent) ...[
           DenSection(
             title: 'What you share with them',
@@ -189,18 +204,29 @@ class _LinkedFamilyScreenState extends State<LinkedFamilyScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _ShareLine(
+                Text(
+                  'Sharing your calendar includes notes and locations for all family events. Private and parents-only events and lists stay here.',
+                  style: t.meta(c.ink2),
+                ),
+                ShareLine(
                   label: 'Your calendar',
                   value: share[Shared.calendar],
-                  options: _levels,
                   onChanged: (level) => _share(Shared.calendar, level),
                 ),
                 for (final l in mine)
-                  _ShareLine(
-                    label: l.list.title,
-                    value: share[l.list.id],
-                    options: _levels,
-                    onChanged: (level) => _share(l.list.id, level),
+                  ShareLine(label: l.list.title, value: share[l.list.id], onChanged: (level) => _share(l.list.id, level)),
+                if (inactive.isNotEmpty)
+                  NavRow(
+                    icon: PhosphorIconsRegular.listChecks,
+                    label: 'Clear old list permissions',
+                    detail: 'Keep hidden or removed lists from being shared again if they return.',
+                    chevron: false,
+                    onTap: () async {
+                      for (final id in inactive) {
+                        await _share(id, null);
+                        if (!mounted || _error != null) return;
+                      }
+                    },
                   ),
               ],
             ),
@@ -236,35 +262,6 @@ class _LinkedFamilyScreenState extends State<LinkedFamilyScreen> {
           ),
         ],
       ],
-    );
-  }
-}
-
-/// One thing this family may share: its name, then Off, See or Change.
-class _ShareLine extends StatelessWidget {
-  const _ShareLine({required this.label, required this.value, required this.options, required this.onChanged});
-
-  final String label;
-  final ShareLevel? value;
-  final Map<ShareLevel?, String> options;
-  final ValueChanged<ShareLevel?> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.text;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Sp.s),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: Sp.m,
-        runSpacing: Sp.s,
-        children: [
-          Text(label, style: t.body(c.ink)),
-          DenSegmented<ShareLevel?>(options: options, value: value, onChanged: onChanged),
-        ],
-      ),
     );
   }
 }

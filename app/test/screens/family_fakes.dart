@@ -270,8 +270,9 @@ Future<AppState> kitchen(WidgetTester tester, {String layout = 'week', bool open
     });
 
 /// The demo family as a little kid's own tablet sees it (Leo's), joined and approved for him.
-Future<AppState> littleKidTablet(WidgetTester tester) => real(tester, () async {
+Future<AppState> littleKidTablet(WidgetTester tester, {Future<void> Function(Den)? prepare}) => real(tester, () async {
       final phone = await createDemoFamily(now: demoNow);
+      await prepare?.call(phone);
       final leo = phone.members.firstWhere((m) => m.tier == Tier.little);
       final tablet = await Den.open(
         storage: MemoryStorage(),

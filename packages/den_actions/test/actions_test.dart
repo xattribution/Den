@@ -211,6 +211,33 @@ void main() {
     expect((ok.data['feed'] as Map)['url'], 'https://school.example.org/cal.ics');
   });
 
+  test('seating charts store empty seats, protect edits and support undo', () async {
+    final app = on(Surface.app);
+    const action = 'save_seating_table';
+    final args = {'name': 'Dinner', 'seats': [alex, '', 'guest:Pat']};
+    final external = await runner.run(on(Surface.mcp), action, args);
+    expect(external.isError, isTrue);
+    final saved = await runner.run(app, action, args);
+    expect(saved.isError, isFalse, reason: saved.text);
+    final chart = den.family!.tables.single;
+    expect(saved.data['table_id'], chart.id);
+    expect(chart.seats, [alex, null, 'guest:Pat']);
+    final edit = {'table': chart.id, 'revision': chart.revision};
+    final renamed = await runner.run(app, action, {...args, ...edit, 'name': 'Lunch'});
+    expect(renamed.isError, isFalse, reason: renamed.text);
+    final stale = await runner.run(app, action, {...edit, 'remove': true});
+    expect(stale.isError, isTrue);
+    expect(den.family!.tables.single.name, 'Lunch');
+    final removed = await runner.run(app, action, {
+      ...edit, 'revision': den.family!.tables.single.revision, 'remove': true,
+    });
+    expect(removed.isError, isFalse, reason: removed.text);
+    expect(den.family!.tables, isEmpty);
+    final back = await runner.run(app, 'undo', {'receipt': removed.receipt!.id});
+    expect(back.isError, isFalse, reason: back.text);
+    expect(den.family!.tables.single.seats, chart.seats);
+  });
+
   test('family colors: a parent picks the pack for everyone, and people keep their colors', () async {
     final leo = den.members.firstWhere((m) => m.name == 'Leo');
     final app = await runner.run(on(Surface.app), 'update_family_settings', {'colors': 'deep'});

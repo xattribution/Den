@@ -138,6 +138,45 @@ void main() {
       expect(laptop.changesSince(const {}).any((c) => c.id == hole.id), isTrue);
     });
 
+    test('a working saved address skips discovery and a stale one falls back once', () async {
+      final fam = await TestFamily.create();
+      final laptop = await fam.approvedDevice(member: fam.parent, name: 'laptop');
+      final phoneNode = SyncNode(fam.founder);
+      final laptopNode = SyncNode(laptop);
+      addTearDown(phoneNode.close);
+      addTearDown(laptopNode.close);
+      for (final stale in [false, true]) {
+        final saved = Uri.parse('memory://saved');
+        final nearby = Uri.parse('memory://nearby');
+        final tried = <Uri>[];
+        var searches = 0;
+        final client = SyncClient(
+          node: laptopNode,
+          endpoints: [saved],
+          expectDevice: fam.founder.deviceId,
+          fallbackEndpoints: () async {
+            searches++;
+            return [saved, nearby];
+          },
+          connector: (uri) async {
+            tried.add(uri);
+            if (stale && uri == saved) throw const SocketException('address changed');
+            final p = pipe<dynamic>();
+            unawaited(phoneNode.serve(p.b));
+            return p.a;
+          },
+        );
+        try {
+          client.start();
+          await client.whenLive();
+          expect(tried, [saved, if (stale) nearby]);
+          expect(searches, stale ? 1 : 0);
+        } finally {
+          await client.stop();
+        }
+      }
+    });
+
     test('a client reconnects with backoff and catches up', () async {
       if (await skipUnlessDenCore()) return;
       final fam = await TestFamily.create();

@@ -15,14 +15,15 @@ import '../../linked/linked_families.dart' show linkedFamilyName;
 import '../state/list_actions.dart';
 import '../state/lists_model.dart';
 import '../words/list_words.dart';
+import 'clear_checked.dart';
 import 'item_adder.dart';
 
 /// One list's content (Lists.dc.html): when it's needed by, the one add field ("2 milk
 /// @Costco, eggs") with where new things go, and the items (on a shopping list grouped by store,
 /// with store chips to show one). Checking is one tap and happens in place: the item stays where
 /// it is, crossed off, until "Clear checked" ([ClearChecked], floating over the page) takes the
-/// checked ones away. Nothing moves while the list is open. Adding, removing and "Add to
-/// groceries" each say what they did in place, with Undo.
+/// checked ones away. A shopper can turn on "Still need" to hide checked items
+/// for this visit. Adding, removing and "Add to groceries" offer Undo.
 class ListContent extends StatefulWidget {
   const ListContent({super.key, required this.list, this.focusAdd = false});
 
@@ -38,6 +39,7 @@ class ListContent extends StatefulWidget {
 class _ListContentState extends State<ListContent> {
   /// The store chip showing: null shows every store; the empty string the items with none.
   String? _store;
+  bool _onlyOpen = false;
 
   /// Where new things go (a shopping list's add chip); null is any store. It follows the store
   /// chip showing, and stays as picked for the next things added.
@@ -59,6 +61,7 @@ class _ListContentState extends State<ListContent> {
     super.didUpdateWidget(old);
     if (old.list.list.id != widget.list.list.id) {
       _store = null;
+      _onlyOpen = false;
       _addTo = null;
       _added = null;
       _storeOrder.clear();
@@ -68,10 +71,18 @@ class _ListContentState extends State<ListContent> {
   }
 
   /// Shows one store (or all of them), and new things go there too.
-  void _show(String? store) => setState(() {
-        _store = store;
-        _addTo = store == null || store.isEmpty ? null : store;
-      });
+  void _show(String? store) {
+    setState(() {
+      _store = store;
+      _addTo = store == null || store.isEmpty ? null : store;
+    });
+    ShoppingFilterChanged(_store, _onlyOpen).dispatch(context);
+  }
+
+  void _toggleOpen() {
+    setState(() => _onlyOpen = !_onlyOpen);
+    ShoppingFilterChanged(_store, _onlyOpen).dispatch(context);
+  }
 
   Future<void> _undo(Done note, VoidCallback forget) async {
     final receipt = note.receipt;
@@ -91,16 +102,7 @@ class _ListContentState extends State<ListContent> {
     if (result == null || !mounted) return false;
     // "@Costco" moves the chip, so the next things go there too.
     final typed = read.lastWhere((i) => i.store != null, orElse: () => read.last).store;
-    final stores = {for (final i in items) i.store};
-    final at = shopping && stores.length == 1 && stores.single != null ? ' at ${stores.single}' : '';
-    // What's already on the list isn't added twice; its quantity says how many.
-    NewItem named(Object? i) => (text: '${(i as Map)['text']}', qty: null, store: null);
-    final already = [for (final i in result.data['already'] as List? ?? const []) named(i)];
-    final added = [for (final i in result.data['items'] as List? ?? const []) named(i)];
-    final message = [
-      if (added.isNotEmpty || already.isEmpty) 'Added ${itemNames(added.isEmpty ? read : added)}$at',
-      if (already.isNotEmpty) '${itemNames(already)} ${already.length == 1 ? 'is' : 'are'} already on the list',
-    ].join('. ');
+    final message = addedItemsMessage(result.data, shopping: shopping);
     setState(() {
       if (shopping && typed != null) _addTo = typed;
       _added = (message: message, receipt: result.receipt);
@@ -158,9 +160,11 @@ class _ListContentState extends State<ListContent> {
     }
     final stores = [for (final s in _storeOrder) if (present.contains(s)) s];
     final noStore = shown.any((i) => (i.store ?? '').isEmpty);
-    if (_store != null && _store!.isNotEmpty && !stores.contains(_store)) _store = null;
-    if (_store == '' && !noStore) _store = null;
-    final byStore = shopping && stores.isNotEmpty;
+    // Keep an empty selected store visible after clearing its last item, so
+    // the filter, add field, Undo and floating action stay in the same scope.
+    if (_store != null && _store!.isNotEmpty && !stores.contains(_store)) stores.add(_store!);
+    final byStore = shopping && (stores.isNotEmpty || _store != null);
+    if (shopping && _onlyOpen) shown.removeWhere((i) => i.checked && !_removed.containsKey(i.id));
 
     Widget row(Item item) {
       final removed = _removed[item.id];
@@ -191,9 +195,10 @@ class _ListContentState extends State<ListContent> {
     final groups = <String, List<Item>>{};
     if (byStore) {
       for (final s in [...stores, '']) {
-        if (_store != null && _store != s) continue;
-        final inStore = [for (final i in shown) if ((i.store ?? '') == s) i];
-        if (inStore.isNotEmpty) groups[s] = inStore;
+        if (_store == null || _store == s) groups[s] = [];
+      }
+      for (final item in shown) {
+        groups[item.store ?? '']?.add(item);
       }
     } else {
       groups[''] = shown;
@@ -256,10 +261,12 @@ class _ListContentState extends State<ListContent> {
             ),
     ));
 
-    if (byStore && (stores.length > 1 || (stores.isNotEmpty && noStore))) {
-      // How many are still to get at each store.
+    if (shopping && (lv.items.isNotEmpty || _store != null || _onlyOpen)) {
+      final showStores = byStore && (stores.length > 1 || noStore || _store != null);
+      final openByStore = lv.openByStore;
+      final left = _store == null ? lv.open : openByStore[_store] ?? 0;
       String label(String name, String s) {
-        final n = lv.items.where((i) => !i.checked && (i.store ?? '') == s).length;
+        final n = openByStore[s] ?? 0;
         return n == 0 ? name : '$name $n';
       }
 
@@ -268,21 +275,36 @@ class _ListContentState extends State<ListContent> {
         child: ChipRow(
           inset: 0,
           children: [
-            TagChip(label: 'All stores', selected: _store == null, onTap: () => _show(null)),
-            for (final s in stores)
-              TagChip(label: label(s, s), selected: _store == s, onTap: () => _show(_store == s ? null : s)),
-            if (noStore)
-              TagChip(label: label('Anywhere', ''), selected: _store == '', onTap: () => _show(_store == '' ? null : '')),
+            TagChip(
+              label: _onlyOpen ? 'Show checked' : 'Still need ($left)',
+              selected: _onlyOpen,
+              onTap: _toggleOpen,
+            ),
+            if (showStores) ...[
+              TagChip(label: 'All', selected: _store == null, onTap: () => _show(null)),
+              for (final s in stores)
+                TagChip(label: label(s, s), selected: _store == s, onTap: () => _show(_store == s ? null : s)),
+              if (noStore || _store == '')
+                TagChip(label: label('Anywhere', ''), selected: _store == '', onTap: () => _show(_store == '' ? null : '')),
+            ],
           ],
         ),
       ));
     }
 
-    if (lv.items.isEmpty && _removed.isEmpty) {
+    if (groups.values.every((items) => items.isEmpty)) {
+      final hasItems = lv.items.any((i) => _store == null || (i.store ?? '') == _store);
       children.add(Padding(
         padding: const EdgeInsets.only(top: DenLayout.sectionGap),
         child: GroupCard(
-          child: EmptyState(compact: true, message: 'Nothing on ${lv.list.title} yet.'),
+          child: EmptyState(
+            compact: true,
+            message: shopping && _onlyOpen && hasItems
+                ? 'Everything here is checked off.'
+                : _store != null
+                    ? 'Nothing here. Tap All to see the whole list.'
+                    : 'Nothing on ${lv.list.title} yet.',
+          ),
         ),
       ));
     }
@@ -321,8 +343,8 @@ class _ListContentState extends State<ListContent> {
 
 /// One item: a 28 pt ring, the words, and the quantity at the end; done is a filled ring,
 /// words crossed off in ink, and who checked it, in the same place. A tap checks it (and a tap
-/// in the same place takes it back); a long press (or a screen reader's action) edits it, and a
-/// swipe removes it. On a meal plan, "Add to groceries" at the end.
+/// in the same place takes it back). The shopping pencil, a long press, or a screen reader
+/// action edits it. A swipe removes it. On a meal plan, "Add to groceries" at the end.
 class _ItemRow extends StatelessWidget {
   const _ItemRow({
     super.key,
@@ -419,7 +441,13 @@ class _ItemRow extends StatelessWidget {
               ),
               if (!meal) ...[
                 const SizedBox(width: Sp.s),
-                ExcludeSemantics(child: end),
+                if (kind == ListKind.shopping)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width.clamp(240.0, 420.0).toDouble() * .28),
+                    child: ExcludeSemantics(child: end),
+                  )
+                else
+                  ExcludeSemantics(child: end),
               ],
             ],
           ),
@@ -441,7 +469,18 @@ class _ItemRow extends StatelessWidget {
           ),
         ),
       ),
-      child: row,
+      child: kind != ListKind.shopping || onEdit == null
+          ? row
+          : Row(
+              children: [
+                Expanded(child: row),
+                IconButton(
+                  tooltip: 'Edit ${item.text}',
+                  onPressed: onEdit,
+                  icon: Icon(PhosphorIconsRegular.pencilSimple, size: 18, color: c.ink2),
+                ),
+              ],
+            ),
     );
   }
 }

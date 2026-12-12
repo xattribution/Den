@@ -194,16 +194,22 @@ class DenNetwork extends ChangeNotifier {
       ...?_servingHub(),
       if (usual != null && _hubs.contains(usual)) usual,
       ..._hubs,
-      ...await local.discoverHubs(den.familyId!),
+    }.toList();
+    final familyId = den.familyId!;
+    final tunnels = [
       if (relay != null)
         for (final h in hubs) relayConnectUri(relay!, h.id),
-    }.toList();
+    ];
+    Future<List<Uri>> nearbyAndRelay() async => [...await local.discoverHubs(familyId), ...tunnels];
+    // A working saved address needs no multicast or local-network prompt.
+    final saved = endpoints.isNotEmpty;
+    if (!saved) endpoints.addAll(await nearbyAndRelay());
     if (_disposed) return;
     if (endpoints.isEmpty) {
       _setStatus(const SyncStatus(SyncState.offline, lastError: 'no hub'));
       return;
     }
-    _run(SyncClient(node: node, endpoints: endpoints));
+    _run(SyncClient(node: node, endpoints: endpoints, fallbackEndpoints: saved ? nearbyAndRelay : null));
     _renewDoorPass();
   }
 

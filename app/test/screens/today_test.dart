@@ -189,5 +189,8 @@ void main() {
     expect(tester.widget<StoreChip>(find.byType(StoreChip)).store, 'Costco');
     await type('limes');
     expect(item('Limes').store, 'Costco');
+    await type('3 milk, garlic');
+    expect(item('Milk').qty, '1 gal');
+    expect(findWords('Added Garlic to Groceries at Costco. Milk is already on the list'), findsOneWidget);
   });
 }

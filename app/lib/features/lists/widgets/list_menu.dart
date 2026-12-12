@@ -56,7 +56,7 @@ class _ListMenuState extends State<_ListMenu> {
     final seeOnly = app.den.seeOnlyList(lv.list);
     final canEdit = app.allows(DenAction.editLists) && lv.list.link == null;
     final canMove = app.canChangeItems && lv.open > 1 && !seeOnly;
-    return Padding(
+    return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(DenLayout.gutter, 0, DenLayout.gutter, Sp.xl),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -72,7 +72,7 @@ class _ListMenuState extends State<_ListMenu> {
                 Builder(
                   builder: (row) => NavRow(
                     icon: PhosphorIconsRegular.shareFat,
-                    label: 'Share',
+                    label: 'Send a copy',
                     detail: empty ? 'Nothing left to share' : 'The open items, as text',
                     chevron: false,
                     onTap: empty
@@ -100,6 +100,16 @@ class _ListMenuState extends State<_ListMenu> {
                           if (mounted) setState(() => _copied = true);
                         },
                 ),
+                if (app.allowsTrust(DenAction.manageFamily) && lv.list.link == null && lv.list.space == Space.family)
+                  NavRow(
+                    icon: PhosphorIconsRegular.link,
+                    label: 'Share live',
+                    detail: 'Choose a family and what they can change',
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      widget.open('/settings/linked?list=${Uri.encodeQueryComponent(lv.list.id)}');
+                    },
+                  ),
                 if (canMove)
                   NavRow(
                     icon: PhosphorIconsRegular.arrowsDownUp,

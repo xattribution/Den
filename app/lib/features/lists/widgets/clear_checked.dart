@@ -1,3 +1,4 @@
+import 'package:den_core/den_core.dart';
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
@@ -15,9 +16,11 @@ import '../state/lists_model.dart';
 /// Undo in the same place. Out of the way while the keyboard is up, and not there for someone
 /// who can't change the list.
 class ClearChecked extends StatefulWidget {
-  const ClearChecked({super.key, required this.listId});
+  const ClearChecked({super.key, required this.listId, this.store, this.onlyOpen = false});
 
   final String listId;
+  final String? store;
+  final bool onlyOpen;
 
   /// What a list's page leaves free under its last row, so the pill never covers it.
   static const double room = Targets.adult + 2 * Sp.l;
@@ -29,10 +32,13 @@ class ClearChecked extends StatefulWidget {
 class _ClearCheckedState extends State<ClearChecked> {
   Done? _cleared;
 
-  Future<void> _clear(int count) async {
-    final result = await perform(context, () => context.listActions.clearChecked(widget.listId));
+  Future<void> _clear(List<Item> checked) async {
+    final result = await perform(
+      context,
+      () => context.listActions.clearChecked(widget.listId, visible: widget.store == null ? null : checked),
+    );
     if (result == null || !mounted) return;
-    final n = (result.data['removed'] as int?) ?? count;
+    final n = (result.data['removed'] as int?) ?? checked.length;
     setState(() => _cleared = (message: 'Cleared $n checked ${n == 1 ? 'item' : 'items'}', receipt: result.receipt));
   }
 
@@ -45,18 +51,30 @@ class _ClearCheckedState extends State<ClearChecked> {
   Widget build(BuildContext context) {
     final app = context.watch(listReads);
     final lv = app.den.list(widget.listId);
-    final checked = lv?.items.where((i) => i.checked).length ?? 0;
+    final checkedItems = [
+      if (lv != null)
+        for (final item in lv.items)
+          if (item.checked && (widget.store == null || (item.store ?? '') == widget.store)) item,
+    ];
+    // remove_items accepts up to 100 explicit ids. At a single store, show
+    // exactly how many the next tap will clear, leaving the rest in place.
+    final batch = widget.store == null ? checkedItems : checkedItems.take(100).toList();
+    final checked = batch.length;
     // Checking something new retires the last clear's note.
     if (checked > 0) _cleared = null;
     final cleared = _cleared;
-    final hidden = lv == null || !app.canChangeItems || MediaQuery.viewInsetsOf(context).bottom > 0;
+    final hidden = lv == null ||
+        widget.onlyOpen ||
+        app.den.seeOnlyList(lv.list) ||
+        !app.canChangeItems ||
+        MediaQuery.viewInsetsOf(context).bottom > 0;
     final Widget shown;
     if (hidden || (checked == 0 && cleared == null)) {
       shown = const SizedBox.shrink(key: ValueKey('none'));
     } else if (checked > 0) {
       shown = FilledButton(
         key: const ValueKey('clear'),
-        onPressed: () => _clear(checked),
+        onPressed: () => _clear(batch),
         child: Semantics(
           label: 'Clear $checked checked ${checked == 1 ? 'item' : 'items'}',
           excludeSemantics: true,
@@ -123,7 +141,7 @@ class _ClearedPill extends StatelessWidget {
 
 /// A list's scrolling page ([child]) with [ClearChecked] floating over its bottom end, [end]
 /// in from the side so it lines up with the cards.
-class ClearCheckedOver extends StatelessWidget {
+class ClearCheckedOver extends StatefulWidget {
   const ClearCheckedOver({super.key, required this.listId, required this.child, this.end = DenLayout.gutter});
 
   final String? listId;
@@ -131,16 +149,46 @@ class ClearCheckedOver extends StatelessWidget {
   final double end;
 
   @override
+  State<ClearCheckedOver> createState() => _ClearCheckedOverState();
+}
+
+/// The floating action belongs to the scrolling list. Keep its scope identical
+/// to what the shopper can see, including items with no assigned store.
+class ShoppingFilterChanged extends Notification {
+  const ShoppingFilterChanged(this.store, this.onlyOpen);
+
+  final String? store;
+  final bool onlyOpen;
+}
+
+class _ClearCheckedOverState extends State<ClearCheckedOver> {
+  ShoppingFilterChanged filter = const ShoppingFilterChanged(null, false);
+
+  @override
+  void didUpdateWidget(ClearCheckedOver oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.listId != oldWidget.listId) filter = const ShoppingFilterChanged(null, false);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final id = listId;
-    if (id == null) return child;
+    final id = widget.listId;
+    if (id == null) return widget.child;
     return Stack(
       children: [
-        Positioned.fill(child: child),
+        Positioned.fill(
+          child: NotificationListener<ShoppingFilterChanged>(
+            onNotification: (next) {
+              setState(() => filter = next);
+              return true;
+            },
+            child: widget.child,
+          ),
+        ),
         PositionedDirectional(
-          end: end,
+          end: widget.end,
           bottom: Sp.l + MediaQuery.paddingOf(context).bottom,
-          child: ClearChecked(key: ValueKey(id), listId: id),
+          child: ClearChecked(key: ValueKey(id), listId: id, store: filter.store, onlyOpen: filter.onlyOpen),
         ),
       ],
     );

@@ -42,51 +42,40 @@ class ScheduleSpec {
 
   static ScheduleSpec fromSchedule(ChoreSchedule s, {required String today}) {
     if (s.once != null) return ScheduleSpec(repeat: Repeat.once, start: s.once!, once: s.once);
-    final parts = <String, String>{};
-    for (final part in (s.rrule ?? 'FREQ=DAILY').split(';')) {
-      final i = part.indexOf('=');
-      if (i > 0) parts[part.substring(0, i).toUpperCase()] = part.substring(i + 1).toUpperCase();
-    }
     final start = s.start ?? today;
-    final interval = int.tryParse(parts['INTERVAL'] ?? '1') ?? 1;
-    final byDay = (parts['BYDAY'] ?? '')
-        .split(',')
-        .where((d) => d.isNotEmpty)
-        .map((d) => _codes.entries.where((e) => e.value == d).map((e) => e.key).firstOrNull)
-        .whereType<int>()
-        .toSet();
-    final known = {'FREQ', 'INTERVAL', 'BYDAY', 'BYMONTHDAY'};
-    final unknown = parts.keys.any((k) => !known.contains(k)) || (parts['BYDAY'] ?? '').contains(RegExp(r'\d'));
-    final spec = switch (parts['FREQ']) {
-      'DAILY' => ScheduleSpec(repeat: Repeat.daily, start: start, interval: interval),
-      'WEEKLY' when byDay.isEmpty => ScheduleSpec(
-        repeat: interval > 1 ? Repeat.everyWeeks : Repeat.days,
-        start: start,
-        days: {_weekdayOf(start)},
-        interval: interval,
-      ),
-      'WEEKLY' when interval > 1 => ScheduleSpec(
-        repeat: Repeat.everyWeeks,
-        start: start,
-        days: byDay,
-        interval: interval,
-      ),
-      'WEEKLY' when byDay.length == 7 => ScheduleSpec(repeat: Repeat.daily, start: start),
-      'WEEKLY' when byDay.length == 5 && byDay.containsAll([1, 2, 3, 4, 5]) => ScheduleSpec(
-        repeat: Repeat.weekdays,
-        start: start,
-        days: byDay,
-      ),
-      'WEEKLY' => ScheduleSpec(repeat: Repeat.days, start: start, days: byDay),
-      'MONTHLY' => ScheduleSpec(
-        repeat: Repeat.monthly,
-        start: start,
-        monthDay: int.tryParse(parts['BYMONTHDAY'] ?? '') ?? int.parse(start.substring(8)),
-      ),
-      _ => ScheduleSpec(repeat: Repeat.daily, start: start, raw: s.rrule),
-    };
-    if (unknown) spec.raw = s.rrule;
-    return spec;
+    final rule = RecurrenceRule.parse(s.rrule ?? 'FREQ=DAILY');
+    // The editor supports a subset of engine rules. A name or owner change
+    // must never silently widen a custom recurrence.
+    ScheduleSpec custom() => ScheduleSpec(repeat: Repeat.daily, start: start, raw: s.rrule);
+    if (rule.count != null ||
+        rule.until != null ||
+        rule.byMonth.isNotEmpty ||
+        rule.bySetPos.isNotEmpty ||
+        rule.weekStart != DateTime.monday ||
+        rule.byDay.any((day) => day.ordinal != 0) ||
+        (rule.byDay.isNotEmpty && rule.frequency != Frequency.weekly) ||
+        (rule.byMonthDay.isNotEmpty && rule.frequency != Frequency.monthly)) {
+      return custom();
+    }
+    switch (rule.frequency) {
+      case Frequency.daily:
+        return ScheduleSpec(repeat: Repeat.daily, start: start, interval: rule.interval);
+      case Frequency.weekly:
+        final days = rule.byDay.isEmpty ? {_weekdayOf(start)} : {for (final d in rule.byDay) d.weekday};
+        if (rule.interval > 12) return custom();
+        if (rule.interval > 1) {
+          return ScheduleSpec(repeat: Repeat.everyWeeks, start: start, days: days, interval: rule.interval);
+        }
+        if (days.length == 7) return ScheduleSpec(repeat: Repeat.daily, start: start);
+        final weekdays = days.length == 5 && days.containsAll([1, 2, 3, 4, 5]);
+        return ScheduleSpec(repeat: weekdays ? Repeat.weekdays : Repeat.days, start: start, days: days);
+      case Frequency.monthly:
+        final monthDay = rule.byMonthDay.firstOrNull ?? int.parse(start.substring(8));
+        if (rule.interval > 1 || rule.byMonthDay.length > 1 || monthDay < 1) return custom();
+        return ScheduleSpec(repeat: Repeat.monthly, start: start, monthDay: monthDay);
+      case Frequency.yearly:
+        return custom();
+    }
   }
 
   ChoreSchedule toSchedule() {
@@ -102,6 +91,22 @@ class ScheduleSpec {
       Repeat.once => '',
     };
     return ChoreSchedule.repeating(rule, start);
+  }
+
+  /// The actual upcoming due dates, using the same wall-clock rules as the
+  /// engine. A weekday schedule can start on Saturday but first run on Monday.
+  Iterable<String> occurrences(String from) sync* {
+    if (repeat == Repeat.once) {
+      if (once.compareTo(from) >= 0) yield once;
+      return;
+    }
+    if (raw == null && (repeat == Repeat.days || repeat == Repeat.everyWeeks) && days.isEmpty) return;
+    final rule = RecurrenceRule.parse(toSchedule().rrule!);
+    final first = DateTime.parse('${start}T00:00:00Z');
+    final cutoff = DateTime.parse('${from}T00:00:00Z');
+    for (final date in rule.expand(first, from: cutoff)) {
+      if (!date.isBefore(cutoff)) yield DateFormat('yyyy-MM-dd').format(date);
+    }
   }
 
   /// "Every day", "Weekdays", "Every Mon, Thu", "Every 2 weeks on Saturday",

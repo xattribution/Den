@@ -872,6 +872,42 @@ class Den {
     await _commit([_Draft(RecordType.family, id, Space.family, fields)]);
   }
 
+  /// Save a complete arrangement together, so a swap can never leave half a move.
+  /// Check the revision under the write lock, including intervening syncs and local edits.
+  Future<String> saveSeatingTable({
+    String? table,
+    String? revision,
+    String? name,
+    List<String?>? seats,
+    bool remove = false,
+  }) =>
+      _locked(() async {
+        final f = family;
+        if (f == null) throw const InvalidInput('There is no family yet');
+        if (table == null) {
+          if (revision != null || remove) throw const InvalidInput('Choose a table first');
+        } else {
+          final current = f.tables.firstWhereOrNull((t) => t.id == table);
+          if (current == null || current.revision != revision) {
+            throw const InvalidInput('This table changed. Open it again to see the latest seats.');
+          }
+        }
+        final id = table ?? newId();
+        if (!remove) {
+          for (final seat in seats ?? const <String?>[]) {
+            if (seat != null && !seat.startsWith('guest:') && member(seat) == null) {
+              throw const InvalidInput('Choose a family member or enter a guest name');
+            }
+          }
+        }
+        await _commitNow([
+          _Draft(RecordType.family, f.id, Space.family, {
+            'tables.$id': remove ? null : {'name': name?.trim(), 'seats': seats?.toList()},
+          }),
+        ]);
+        return id;
+      });
+
   Future<String> addMember({
     required String name,
     required Role role,
@@ -2657,14 +2693,13 @@ class Den {
     return keyBetween(last, null);
   }
 
-  /// The first pinned shopping list, else the first shopping list.
-  ListState? get _groceries {
-    final shopping = lists.where((l) => l.list.kind == ListKind.shopping).toList();
-    return shopping.firstWhereOrNull((l) => l.list.pinned) ?? shopping.firstOrNull;
-  }
+  /// Quick add and meal planning always target this household. Shared lists are
+  /// still available by opening them explicitly. [lists] puts pinned lists first.
+  ListState? get defaultGroceries =>
+      lists.firstWhereOrNull((l) => l.list.kind == ListKind.shopping && l.list.link == null && l.list.space == Space.family);
 
   List<_Draft> _mirrorDrafts(String text, String? qty, String? store) {
-    final groceries = _groceries;
+    final groceries = defaultGroceries;
     if (groceries == null) return const [];
     final exists = groceries.items.any((i) => !i.checked && i.text.toLowerCase() == text.toLowerCase());
     if (exists) return const [];
@@ -3481,7 +3516,9 @@ class Den {
       deviceName: deviceName,
       type: c.type,
       rid: c.rid,
-      title: a.title,
+      title: c.type == RecordType.family && c.fields.keys.any((k) => k.startsWith('tables.'))
+          ? 'the seating chart'
+          : a.title,
       verb: a.verb,
       diffs: [
         for (final e in c.fields.entries)
@@ -3554,6 +3591,8 @@ class Den {
 
   static Object? _redact(String field, Object? value) {
     if (value == null) return null;
+    // History can be read by integrations. Keep guest labels and table names in the app.
+    if (field.startsWith('tables.') && value is Map) return {'seatCount': (value['seats'] as List).length};
     if (field == 'signIn' && value is Map) return {'kind': value['kind']};
     if (field == 'tokenHash' || field == 'pubkey' || field == 'xpub') return '•••';
     if (field == 'recovery' && value is Map) {

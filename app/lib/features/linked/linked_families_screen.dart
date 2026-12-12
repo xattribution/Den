@@ -11,13 +11,17 @@ import '../../design/widgets.dart';
 import '../../platform/sync/hub_client.dart' show HubException;
 import '../../platform/web/web_app.dart';
 import 'linked_families.dart';
+import 'share_line.dart';
 import 'state/link_actions.dart';
 
 /// Settings → Linked families: the families this one is linked with, each opening its page; for
 /// parents, Link a family (the address to send the other family's parent) and Paste a family
 /// link (one the other family's parent sent).
 class LinkedFamiliesScreen extends StatefulWidget {
-  const LinkedFamiliesScreen({super.key, this.source});
+  const LinkedFamiliesScreen({super.key, this.source, this.listId});
+
+  /// Set when opened from Share live on one list.
+  final String? listId;
 
   /// Where links are made and accepted, for tests; by default the family's hub.
   final FamilyLinksSource? source;
@@ -132,20 +136,39 @@ class _LinkedFamiliesScreenState extends State<LinkedFamiliesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final app = context.watch(const {RecordType.familyLink});
+    final app = context.watch(const {RecordType.familyLink, RecordType.list});
     final c = context.colors;
     final t = context.text;
-    final parent = app.allows(DenAction.manageFamily);
-    final links = [for (final l in app.den.familyLinks) if (l.status != LinkStatus.ended) l];
+    final parent = app.allowsTrust(DenAction.manageFamily);
+    final links = [
+      for (final l in app.den.familyLinks)
+        if (l.status != LinkStatus.ended) l,
+    ];
     final url = _url;
+    final familyLists = {
+      for (final l in app.den.lists)
+        if (l.list.space == Space.family && l.list.link == null) l.list.id,
+    };
+    final id = widget.listId;
+    if (id != null && (!parent || !familyLists.contains(id))) {
+      return const DenPage(
+        title: 'Share live',
+        children: [EmptyState(message: 'A parent can share a family list from their own device.')],
+      );
+    }
     return DenPage(
-      title: 'Linked families',
+      title: id == null ? 'Linked families' : 'Share ${app.den.list(id)!.list.title}',
       children: [
+        if (id != null)
+          Text(
+            'Everyone in the other family can see the whole list and future updates. Change lets them edit it too.',
+            style: t.meta(c.ink2),
+          ),
         if (links.isEmpty)
           EmptyState(
             compact: true,
             message: parent
-                ? 'Link with another family to share your calendar and lists with them.'
+                ? 'Link with another family. You choose whether to share your calendar or individual lists.'
                 : 'No linked families yet. A parent links with another family.',
           )
         else
@@ -153,12 +176,19 @@ class _LinkedFamiliesScreenState extends State<LinkedFamiliesScreen> {
             child: Column(
               children: ruled([
                 for (final l in links)
-                  NavRow(
-                    icon: PhosphorIconsRegular.usersThree,
-                    label: l.status == LinkStatus.waiting ? 'Waiting for the other family' : linkedFamilyName(l.name),
-                    detail: l.problem ?? (l.status == LinkStatus.waiting ? 'Send them the link' : _shared(l)),
-                    onTap: () => context.push('/settings/linked/${l.id}'),
-                  ),
+                  if (id != null && l.status == LinkStatus.linked)
+                    ShareLine(
+                      label: linkedFamilyName(l.name),
+                      value: l.share[id],
+                      onChanged: (level) => perform(context, () => LinkActions(app.den).share(l.id, id, level)),
+                    )
+                  else
+                    NavRow(
+                      icon: PhosphorIconsRegular.usersThree,
+                      label: l.status == LinkStatus.waiting ? 'Waiting for the other family' : linkedFamilyName(l.name),
+                      detail: l.problem ?? (l.status == LinkStatus.waiting ? 'Send them the link' : _shared(l, familyLists)),
+                      onTap: () => context.push('/settings/linked/${l.id}'),
+                    ),
               ]),
             ),
           ),
@@ -166,12 +196,7 @@ class _LinkedFamiliesScreenState extends State<LinkedFamiliesScreen> {
           GroupCard(
             child: Column(
               children: ruled([
-                NavRow(
-                  icon: PhosphorIconsRegular.link,
-                  label: 'Link a family',
-                  chevron: false,
-                  onTap: _busy ? null : _link,
-                ),
+                NavRow(icon: PhosphorIconsRegular.link, label: 'Link a family', chevron: false, onTap: _busy ? null : _link),
                 NavRow(
                   icon: PhosphorIconsRegular.clipboardText,
                   label: 'Paste a family link',
@@ -213,14 +238,18 @@ class _LinkedFamiliesScreenState extends State<LinkedFamiliesScreen> {
   }
 
   /// "Shares their calendar and 2 lists with you".
-  static String _shared(FamilyLink l) {
+  static String _shared(FamilyLink l, Set<String> familyLists) {
     final theirs = l.theirs;
     final calendar = theirs.containsKey(Shared.calendar);
     final lists = theirs.keys.where((k) => k != Shared.calendar).length;
-    final parts = [
-      if (calendar) 'their calendar',
-      if (lists == 1) '1 list' else if (lists > 1) '$lists lists',
+    final parts = [if (calendar) 'their calendar', if (lists == 1) '1 list' else if (lists > 1) '$lists lists'];
+    final incoming = parts.isEmpty ? 'Linked' : 'Shares ${parts.join(' and ')} with you';
+    final count = l.share.keys.where(familyLists.contains).length;
+    final outgoing = [
+      if (l.share.containsKey(Shared.calendar)) 'your calendar',
+      if (count == 1) '1 list' else if (count > 1) '$count lists',
     ];
-    return parts.isEmpty ? 'Linked' : 'Shares ${parts.join(' and ')} with you';
+    if (outgoing.isEmpty) return incoming;
+    return '$incoming. You share ${outgoing.join(' and ')}.';
   }
 }

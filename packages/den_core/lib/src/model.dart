@@ -316,12 +316,44 @@ abstract class RecordView {
   Audience get audience => Audience.ofSpace(rec.space);
 }
 
+/// A named arrangement. Empty seats are null, other seats hold a member id or guest:label.
+/// The revision is the stamp of this table alone, independent of other family changes.
+@immutable
+class SeatingTable {
+  const SeatingTable._(this.id, this.name, this.seats, this.revision);
+
+  final String id;
+  final String name;
+  final List<String?> seats;
+  final String revision;
+}
+
 class Family extends RecordView {
   const Family(super.rec);
   String get name => rec.str('name');
   String get timezone => rec.str('timezone', 'UTC');
   int get weekStart => rec.integer('weekStart');
   String get founderDevice => rec.str('founderDevice');
+
+  /// Tables by name, with a stable tie-break for two tables with the same name.
+  List<SeatingTable> get tables {
+    final result = <SeatingTable>[];
+    for (final entry in rec.map('tables').entries) {
+      final value = entry.value;
+      if (value is! Map) continue; // A null entry removes just this table.
+      result.add(SeatingTable._(
+        entry.key,
+        value['name'] as String,
+        List<String?>.unmodifiable(value['seats'] as List),
+        rec.fieldTimes['tables.${entry.key}']!.toString(),
+      ));
+    }
+    return result..sort((a, b) {
+      final order = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return order == 0 ? a.id.compareTo(b.id) : order;
+    });
+  }
+
   bool get captureNeedsReview => rec.str('capture', 'direct') == 'review';
   bool get pointsEnabled => rec.flag('pointsEnabled', true);
 

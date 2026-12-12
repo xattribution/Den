@@ -449,9 +449,13 @@ class FamilyLinks implements HubService {
     final peer = entry['peer'] as String?;
     final at = _at(entry);
     final records = <Map<String, Object?>>[];
+    // Moving a list out of the family audience also removes its id from
+    // the peer's sharing summary, even with an old grant still on file.
+    final visible = {Shared.calendar};
     if (link.status == LinkStatus.linked) {
       final owned = _owned(link);
       for (final rec in owned) {
+        if (rec.type == RecordType.list) visible.add(rec.id);
         records.add(_export(rec, me, at));
       }
       if (peer != null) {
@@ -463,7 +467,7 @@ class FamilyLinks implements HubService {
     return {
       'family': me,
       'name': den.family?.name ?? '',
-      'shares': {for (final e in link.share.entries) e.key: e.value.name},
+      'shares': {for (final e in link.share.entries) if (visible.contains(e.key)) e.key: e.value.name},
       'records': records,
     };
   }
@@ -487,7 +491,7 @@ class FamilyLinks implements HubService {
     }
     final lists = <String, String>{};
     for (final rec in den.recordsOf(RecordType.list)) {
-      if (rec.deleted || rec.fields['link'] != null || !share.containsKey(rec.id)) continue;
+      if (rec.deleted || rec.space != Space.family || rec.fields['link'] != null || !share.containsKey(rec.id)) continue;
       lists[rec.id] = rec.space;
       out.add(rec);
     }
@@ -648,15 +652,16 @@ class FamilyLinks implements HubService {
         space = Space.family;
         level = link.share[Shared.calendar];
       case RecordType.list:
-        local = den.recordsOf(type).firstWhereOrNull((rec) => rec.id == id && rec.fields['link'] == null);
-        if (local == null) return;
+        local = den.recordAt(Space.family, type, id);
+        if (local == null || local.deleted || local.fields['link'] != null) return;
         space = local.space;
         level = link.share[id];
       case RecordType.item:
-        local = den.recordsOf(type).firstWhereOrNull((rec) => rec.id == id);
+        local = den.recordAt(Space.family, type, id);
         final listId = (local?.fields['list'] ?? fields['list']) as String?;
-        final list = den.recordsOf(RecordType.list).firstWhereOrNull((rec) => rec.id == listId && rec.fields['link'] == null);
-        if (list == null || list.deleted) return;
+        if (listId == null) return;
+        final list = den.recordAt(Space.family, RecordType.list, listId);
+        if (list == null || list.deleted || list.fields['link'] != null) return;
         space = list.space;
         level = link.share[list.id];
     }

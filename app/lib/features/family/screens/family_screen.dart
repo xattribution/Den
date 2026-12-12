@@ -154,6 +154,15 @@ class _More extends StatelessWidget {
     final rows = <Widget>[
       if (manage && onAdd != null) NavRow(icon: PhosphorIconsRegular.plusCircle, label: 'Add someone', onTap: onAdd),
       if (trust) NavRow(icon: PhosphorIconsRegular.userPlus, label: 'Invite someone', onTap: () => showInviteSheet(context)),
+      if (trust)
+        NavRow(
+          icon: PhosphorIconsRegular.link,
+          label: 'Share with another family',
+          detail: 'Choose calendars and lists',
+          onTap: () => context.push('/settings/linked'),
+        ),
+      if (manage || (app.den.family?.tables.isNotEmpty ?? false))
+        NavRow(icon: PhosphorIconsRegular.chair, label: 'Seating chart', onTap: () => context.push('/family/seating')),
       if (trust && kids.isNotEmpty)
         NavRow(
           icon: PhosphorIconsRegular.smiley,

@@ -148,7 +148,7 @@ class KidHome extends StatelessWidget {
   }
 
   Future<void> _readAll(BuildContext context, List<KidJob> jobs) async {
-    final words = [for (final j in jobs) if (!j.done) choreWords(j.day.chore, steps: j.steps)].join('. ');
+    final words = [for (final j in jobs) if (!j.done) j.readAloud].join('. ');
     final problem = await speak(words);
     if (problem != null && context.mounted) showNote(context, problem);
   }
@@ -306,7 +306,7 @@ class _JobTile extends StatelessWidget {
   }
 
   Future<void> _read(BuildContext context) async {
-    final problem = await speak(choreWords(job.day.chore, steps: job.steps));
+    final problem = await speak(job.readAloud);
     if (problem != null && context.mounted) showNote(context, problem);
   }
 
@@ -324,9 +324,14 @@ class _StepsSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch(const {RecordType.chore, RecordType.completion});
-    // The day as it is now, so a checked step shows at once.
-    final day = app.den.choresOn(job.day.date).where((d) => d.chore.id == job.day.chore.id).firstOrNull ?? job.day;
-    final now = KidJob(day, job.steps, owned: job.owned);
+    // An adult may change or move steps while the child has the sheet open.
+    final now = kidJobs(app.den, app.today, kid.id)
+        .where((j) => j.day.chore.id == job.day.chore.id && j.day.date == job.day.date)
+        .firstOrNull;
+    if (now == null || now.steps.isEmpty) {
+      return const SheetHeader(title: 'No more steps', actionLabel: 'Done');
+    }
+    final day = now.day;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(DenLayout.gutter, 0, DenLayout.gutter, Sp.l),
       child: Column(
@@ -336,12 +341,12 @@ class _StepsSheet extends StatelessWidget {
           ReadToMeBar(
             label: 'Read it to me',
             onTap: () async {
-              final problem = await speak(choreWords(day.chore, steps: job.steps));
+              final problem = await speak(now.readAloud);
               if (problem != null && context.mounted) showNote(context, problem);
             },
           ),
           const SizedBox(height: KidLayout.sectionGap),
-          for (final (i, s) in job.steps.indexed) ...[
+          for (final (i, s) in now.steps.indexed) ...[
             if (i > 0) const SizedBox(height: Sp.m),
             _StepTile(n: i + 1, step: s, done: now.stepDone(s), color: color, day: day),
           ],
@@ -365,7 +370,7 @@ class _StepTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.text;
-    final picture = stepPicture(step.text);
+    final picture = stepPicture(step);
     final disc = context.kid.forJob('${discKey(day.chore)}/${step.text.trim().toLowerCase()}').face;
     return ChunkyPressable(
       onTap: () {

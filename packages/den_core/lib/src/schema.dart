@@ -275,6 +275,32 @@ final FieldCheck _inviteProof = shape({
   'sig': keyText(),
 }, required: {'invite', 'mode', 'key', 'nonce', 'expires', 'sig'});
 
+final _tableId = RegExp(r'^[a-z2-7]{16}$');
+
+String? _tableEntry(String key, Object? value) {
+  if (!_tableId.hasMatch(key)) return 'Invalid table id';
+  if (value == null) return null;
+  return shape({
+    'name': text(min: 1, max: 60),
+    'seats': (_, seats) {
+      if (seats is! List || seats.length < 2 || seats.length > 16) return 'Choose 2 to 16 seats';
+      final seen = <String>{};
+      for (final seat in seats) {
+        if (seat == null) continue;
+        if (seat is! String) return 'Invalid seat';
+        if (seat.startsWith('guest:')) {
+          final error = text(min: 1, max: 60)('Guest name', seat.substring(6));
+          if (error != null) return error;
+        } else {
+          if (!_idRe.hasMatch(seat)) return 'Invalid member id';
+          if (!seen.add(seat)) return 'Each person can sit only once at this table';
+        }
+      }
+      return null;
+    },
+  }, required: {'name', 'seats'})('Table', value);
+}
+
 /// One entry of `family.oversight`: a person's privacy (`<memberId>`: `{parentsSeePrivate}`),
 /// or one of their other settings (`<memberId>.<setting>`: a bool, null for the default).
 String? _oversightEntry(String key, Object? v) {
@@ -411,6 +437,7 @@ final Map<String, TypeSpec> typeSpecs = {
       'private': names(Tier.values),
     }),
   }, required: {'name', 'timezone', 'founderDevice'}, space: Space.family, entries: {
+    'tables': _tableEntry,
     'oversight': _oversightEntry,
   }),
   RecordType.member: TypeSpec({

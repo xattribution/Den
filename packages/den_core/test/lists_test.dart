@@ -112,6 +112,36 @@ void main() {
       expect(texts(meals), ['Tacos', 'Taco shells', 'Salsa', 'taco shells']);
     });
 
+    test('a private list is never the household grocery destination', () async {
+      await den.updateList(groceries, {'pinned': false});
+      final personal = await den.addList(
+        title: 'Surprises', kind: ListKind.shopping, pinned: true, audience: Audience.justMe,
+      );
+      expect(den.defaultGroceries?.list.id, groceries);
+      final meals = await den.addList(title: 'Meal plan', kind: ListKind.meal);
+      await den.addItem(meals, text: 'Apples', toGroceries: true);
+      expect(texts(personal), isEmpty);
+      expect(texts(groceries), ['Apples']);
+    });
+
+    test('a linked shopping list is never the implicit grocery destination', () async {
+      final link = await den.addFamilyLink();
+      await den.writeLinked(RecordType.list, 'theirgrocerylist', Space.family, {
+        'title': 'Other groceries',
+        'kind': 'shopping',
+        'link': link,
+        'pinned': true,
+      });
+      await den.updateList(groceries, {'pinned': false});
+      expect(den.defaultGroceries?.list.id, groceries);
+      final meals = await den.addList(title: 'Meal plan', kind: ListKind.meal);
+      await den.addItem(meals, text: 'Rice', toGroceries: true);
+      expect(texts(groceries), ['Rice']);
+      expect(texts('theirgrocerylist'), isEmpty);
+      await den.deleteList(groceries);
+      expect(den.defaultGroceries, isNull);
+    });
+
     test('stores are listed by how often they\'re used', () async {
       for (final (t, s) in [('Milk', 'Costco'), ('Eggs', 'Target'), ('Bread', 'Costco'), ('Jam', 'Trader Joe\'s'), ('Rice', 'Costco'), ('Soap', 'Target')]) {
         await den.addItem(groceries, text: t, store: s);

@@ -91,8 +91,12 @@ class ListActions {
         'items': [item.id],
       });
 
-  /// Removes every checked item on [listId]; its receipt puts them all back.
-  Future<ActionResult> clearChecked(String listId) => _actions.run('remove_items', {'list': listId, 'checked': true});
+  /// A store filter only clears the checked items shown, even if another
+  /// shopper has crossed things off elsewhere on the list.
+  Future<ActionResult> clearChecked(String listId, {List<Item>? visible}) => _actions.run('remove_items', {
+        'list': listId,
+        if (visible == null) 'checked': true else 'items': [for (final item in visible) item.id],
+      });
 }
 
 extension ListActionsOf on BuildContext {

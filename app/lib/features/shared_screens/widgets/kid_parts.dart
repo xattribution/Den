@@ -4,11 +4,11 @@ import 'package:flutter_tts/flutter_tts.dart';
 
 import '../../../app/format.dart';
 import '../../../design/glyphs.dart';
+import '../../../design/pictograms.dart';
 import '../../rewards/rewards.dart' show currentGoal, goalLine;
 
-/// A picture for a chore step, from its words (steps have no pictogram of their own), or null
-/// to show the step's number instead.
-IconData? stepPicture(String text) => pictureForWords(text);
+/// Prefer the family's saved picture, then infer one for older steps.
+IconData? stepPicture(ChoreStep step) => Pictograms.chores[step.icon] ?? pictureForWords(step.text);
 
 FlutterTts? _tts;
 
@@ -29,33 +29,37 @@ Future<String?> speak(String text) async {
 String choreWords(Chore chore, {List<ChoreStep>? steps}) =>
     [chore.title, ...(steps ?? chore.steps).map((s) => s.text)].where((t) => t.trim().isNotEmpty).join('. ');
 
-/// One of a kid's jobs today: a chore they own, with every step, or just their own steps in
-/// someone else's chore (helping clean the kitchen), which they finish step by step.
+/// A kid's part of a job. Checking their last step finishes their part even
+/// when a sibling still has work. The family's completion stays with the engine.
 class KidJob {
   const KidJob(this.day, this.steps, {required this.owned});
 
   final ChoreDay day;
   final List<ChoreStep> steps;
-
-  /// Whether the kid owns the chore itself, so a tap checks it off.
   final bool owned;
 
+  static KidJob? forKid(ChoreDay day, String kidId) {
+    final owned = day.owner == kidId;
+    final all = day.chore.steps;
+    if (all.isEmpty) return owned ? KidJob(day, const [], owned: true) : null;
+    final mine = [for (final s in all) if ((s.owner ?? day.owner) == kidId) s];
+    // Never offer a whole-chore toggle when all steps belong to other people.
+    return mine.isEmpty ? null : KidJob(day, mine, owned: owned);
+  }
+
   bool stepDone(ChoreStep s) => day.steps[s.id] != null;
-  bool get done => owned ? day.done : steps.every(stepDone);
-  int get points => owned ? day.pointsAvailable : steps.fold(0, (sum, s) => sum + s.points);
+  bool get done => steps.isEmpty ? day.done : steps.every(stepDone);
+  int get points => steps.fold<int>(owned ? day.chore.points : 0, (sum, s) => sum + s.points);
   int get stepsDone => steps.where(stepDone).length;
+
+  String get readAloud => done
+      ? '${day.chore.title}. Done.'
+      : choreWords(day.chore, steps: steps.where((s) => !stepDone(s)).toList());
 }
 
-/// A kid's jobs on [date], in the chore order (a tile doesn't jump when it's checked).
+/// Keep the chore order so a tile doesn't jump when checked.
 List<KidJob> kidJobs(Den den, String date, String kidId) => [
-      for (final d in den.choresOn(date))
-        if (d.owner == kidId)
-          KidJob(d, d.chore.steps, owned: true)
-        else if (d.chore.steps.any((s) => s.owner == kidId))
-          KidJob(d, [
-            for (final s in d.chore.steps)
-              if (s.owner == kidId) s,
-          ], owned: false),
+      for (final d in den.choresOn(date)) ?KidJob.forKid(d, kidId),
     ];
 
 /// What picks a job's disc color ([KidColors.forJob]): its title, so "Make bed" is the same

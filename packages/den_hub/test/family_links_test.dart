@@ -132,6 +132,18 @@ void main() {
     expect(smith.hubDen.event(soccer), isNotNull);
   });
 
+  test('a parents-only list stays out of the shared records and summary even with an old grant', () async {
+    final smith = await hubFor('Smith');
+    final jones = await hubFor('Jones');
+    final family = await smith.phone.addList(title: 'Groceries');
+    final parents = await smith.phone.addList(title: 'Birthday presents', audience: Audience.parents);
+    await smith.phone.addItem(parents, text: 'A bike');
+    final id = await link(smith, jones, {parents: ShareLevel.edit, family: ShareLevel.see});
+    await eventually(() => jones.hubDen.list(family) != null);
+    expect(jones.hubDen.familyLink(id)!.theirs, {family: ShareLevel.see});
+    expect(jones.hubDen.list(parents), isNull);
+  });
+
   test('a calendar both families change, and an event the other family adds to it', () async {
     final smith = await hubFor('Smith');
     final jones = await hubFor('Jones');

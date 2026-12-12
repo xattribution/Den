@@ -182,6 +182,46 @@ void main() {
     expect(find.text('Clear checked ($done)'), findsOneWidget);
   });
 
+  testWidgets('At Costco, clearing the cart leaves everyone else’s purchases alone', (tester) async {
+    final state = await demo(tester);
+    final id = _groceries(state);
+    await pumpScreen(tester, ListDetailScreen(id: id), state: state, size: tall);
+    List<String> checked() => [for (final i in state.den.list(id)!.items) if (i.checked) i.text];
+
+    final before = checked();
+    await tester.tap(find.text('Costco 4'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear checked (1)'));
+    await settle(tester);
+    expect(checked(), ['Birthday card', 'Greek yogurt']);
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    expect(checked(), before);
+  });
+
+  testWidgets('Still need filters without deleting and Edit is visible without a long press', (tester) async {
+    final state = await demo(tester);
+    final id = _groceries(state);
+    await pumpScreen(tester, ListDetailScreen(id: id), state: state, size: tall);
+
+    await tester.tap(find.text('Costco 4'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Still need (4)'));
+    await tester.pumpAndSettle();
+    expect(findWords('Strawberries'), findsNothing);
+    expect(find.textContaining('Clear checked'), findsNothing);
+    await tester.tap(findWords('Eggs'));
+    await settle(tester);
+    expect(findWords('Eggs'), findsNothing);
+    await tester.tap(find.text('Show checked'));
+    await tester.pumpAndSettle();
+    expect(findWords('Strawberries'), findsOneWidget);
+    expect(find.text('Clear checked (2)'), findsOneWidget);
+    await tester.tap(find.byTooltip('Edit Eggs'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit item'), findsOneWidget);
+  });
+
   testWidgets('Clear checked on the iPad, over the chosen list', (tester) async {
     final state = await demo(tester);
     await shoot(tester, 'lists_index_tablet_night', const ListsHome(), state: state, size: tablet, night: true);
@@ -283,6 +323,8 @@ void main() {
       act: (tester) async {
         await tester.tap(find.byTooltip('More for Groceries'));
         await tester.pumpAndSettle();
+        expect(find.text('Send a copy'), findsOneWidget);
+        expect(find.text('Share live'), findsOneWidget);
         expect(find.text('Copy'), findsOneWidget);
         expect(find.text('Reorder'), findsOneWidget);
       },

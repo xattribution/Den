@@ -61,6 +61,7 @@ class SyncClient {
   SyncClient({
     required this.node,
     required List<Uri> endpoints,
+    this.fallbackEndpoints,
     this.expectDevice,
     this.expectPubkey,
     ChannelConnector? connector,
@@ -75,6 +76,32 @@ class SyncClient {
 
   /// Endpoints in preference order.
   final List<Uri> endpoints;
+
+  /// Optional slower sources, e.g. LAN discovery. Resolve only after saved
+  /// addresses fail. Cache their results for this client's reconnects.
+  final Future<List<Uri>> Function()? fallbackEndpoints;
+  List<Uri>? _fallback;
+
+  Stream<Uri> _candidates() async* {
+    final seen = <Uri>{};
+    for (final uri in endpoints) {
+      if (_stopped) return;
+      if (seen.add(uri) && !_refused.contains(uri)) yield uri;
+    }
+    if (_stopped) return;
+    if (fallbackEndpoints != null) {
+      try {
+        _fallback ??= await fallbackEndpoints!();
+      } on Object {
+        // Retry discovery on the next pass. A refused address may still work.
+      }
+      for (final uri in _fallback ?? const <Uri>[]) {
+        if (_stopped) return;
+        if (seen.add(uri) && !_refused.contains(uri)) yield uri;
+      }
+    }
+    yield* Stream.fromIterable(seen.where(_refused.contains));
+  }
 
   /// Required server device id for every endpoint, if known.
   final String? expectDevice;
@@ -150,7 +177,7 @@ class SyncClient {
       String? error;
       SyncPeer? peer;
       Uri? used;
-      for (final endpoint in [...endpoints.where((e) => !_refused.contains(e)), ...endpoints.where(_refused.contains)]) {
+      await for (final endpoint in _candidates()) {
         if (_stopped) break;
         _set(SyncStatus(SyncState.connecting, endpoint: endpoint, lastError: _status.lastError));
         try {
@@ -192,7 +219,9 @@ class SyncClient {
         if (_refusals.contains(error)) {
           // Another endpoint may reach the right hub: try it now rather than after the backoff
           // (once per refusal, so endpoints that can't be reached don't make this spin).
-          if (_refused.add(used!) && !_stopped && endpoints.any((e) => !_refused.contains(e))) {
+          if (_refused.add(used!) && !_stopped &&
+              ((fallbackEndpoints != null && _fallback == null) ||
+                  [...endpoints, ...?_fallback].any((e) => !_refused.contains(e)))) {
             _set(SyncStatus(SyncState.offline, endpoint: used, device: device, lastError: error));
             continue;
           }

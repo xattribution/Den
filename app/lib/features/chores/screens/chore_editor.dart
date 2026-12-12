@@ -15,6 +15,7 @@ import '../../../design/chore_pictograms.dart';
 import '../../../design/forms/forms.dart';
 import '../state/chore_actions.dart';
 import '../state/chores_model.dart';
+import '../state/routines.dart';
 
 enum _OwnerKind { person, anyone, turns }
 
@@ -45,6 +46,8 @@ class _ChoreEditorScreenState extends State<ChoreEditorScreen> {
   final _notes = TextEditingController();
   String _icon = 'check';
   bool _iconChosen = false;
+  bool _showPictures = false;
+  int _routineRevision = 0;
   _OwnerKind _kind = _OwnerKind.person;
   String? _person;
   List<String> _turns = [];
@@ -125,6 +128,9 @@ class _ChoreEditorScreenState extends State<ChoreEditorScreen> {
   }
 
   static const _keywords = <String, String>{
+    'school morning': 'backpack',
+    'after school': 'backpack',
+    'tidy': 'broom',
     'dish': 'dishes',
     'bed': 'bed',
     'teeth': 'tooth',
@@ -179,11 +185,27 @@ class _ChoreEditorScreenState extends State<ChoreEditorScreen> {
     if (next != _icon) setState(() => _icon = next);
   }
 
-  String _weekStartOf(AppState app, String date) {
-    final f = app.formats;
-    final weekday = f.dateTime(date).weekday % 7;
-    final start = app.den.family?.weekStart ?? 0;
-    return f.addDays(date, -((weekday - start + 7) % 7));
+  Future<void> _pickRoutine() async {
+    FocusScope.of(context).unfocus();
+    final choice = await showChoiceSheet<String>(
+      context,
+      title: 'Start with a routine',
+      value: '',
+      choices: [
+        for (final r in choreRoutines.entries) Choice(r.key, r.key, detail: r.value.join(', ')),
+      ],
+    );
+    if (!mounted || choice == null || _steps.isNotEmpty) return;
+    setState(() {
+      if (_title.text.trim().isEmpty) {
+        _title.text = choice;
+        _titleError = null;
+      }
+      for (final text in choreRoutines[choice]!) {
+        _steps.add(_StepDraft(id: newId(), text: text));
+      }
+      _routineRevision++;
+    });
   }
 
   ChoreOwner _owner(AppState app) => switch (_kind) {
@@ -192,7 +214,7 @@ class _ChoreEditorScreenState extends State<ChoreEditorScreen> {
     _OwnerKind.turns => OwnerRotation(
       _turns,
       _every,
-      _sameRotation() && _anchor != null ? _anchor! : (_every == 'week' ? _weekStartOf(app, app.today) : app.today),
+      _sameRotation() && _anchor != null ? _anchor! : _spec!.occurrences(app.today).firstOrNull ?? _spec!.start,
     ),
   };
 
@@ -310,27 +332,52 @@ class _ChoreEditorScreenState extends State<ChoreEditorScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const FieldLabel('Chore', top: Sp.s),
+                FieldLabel(
+                  'Chore',
+                  top: Sp.s,
+                  trailing: !_isNew
+                      ? null
+                      : _steps.isEmpty
+                          ? TextButton(onPressed: _pickRoutine, child: const Text('Routines'))
+                          : Text(
+                              _steps.length == 1 ? '1 step' : '${_steps.length} steps',
+                              style: context.text.meta(c.ink2),
+                            ),
+                ),
                 TextField(
                   controller: _title,
                   autofocus: _isNew,
                   textCapitalization: TextCapitalization.sentences,
                   style: context.type.body(c.ink),
-                  decoration: const InputDecoration(hintText: 'Dishes'),
+                  decoration: InputDecoration(
+                    hintText: 'Dishes',
+                    prefixIcon: IconButton(
+                      tooltip: 'Change picture, ${pictogramName(_icon)}',
+                      isSelected: _showPictures,
+                      icon: Icon(HomePictograms.chore(_icon) ?? PhosphorIconsRegular.image),
+                      onPressed: () {
+                        FocusScope.of(context).unfocus();
+                        setState(() => _showPictures = !_showPictures);
+                      },
+                    ),
+                  ),
                   onChanged: (_) {
                     if (_titleError != null) setState(() => _titleError = null);
                   },
                 ),
                 FieldError(_titleError),
-                const FieldLabel('Picture'),
-                PictogramGrid(
-                  icons: HomePictograms.withCurrent(Pictograms.chores, _icon, HomePictograms.chore(_icon)),
-                  value: _icon,
-                  onChanged: (k) => setState(() {
-                    _icon = k;
-                    _iconChosen = true;
-                  }),
-                ),
+                if (_showPictures) ...[
+                  const FieldLabel('Picture', top: Sp.s),
+                  PictogramGrid(
+                    icons: HomePictograms.withCurrent(Pictograms.chores, _icon, HomePictograms.chore(_icon)),
+                    value: _icon,
+                    onChanged: (k) => setState(() {
+                      _icon = k;
+                      _iconChosen = true;
+                      _showPictures = false;
+                    }),
+                  ),
+                ],
                 ..._whoSection(app),
                 ..._whenSection(app),
                 if (pointsOn) ...[
@@ -350,6 +397,9 @@ class _ChoreEditorScreenState extends State<ChoreEditorScreen> {
                 // Due time, steps, who sees it and notes stay out of the way until asked for,
                 // and show from the start when the chore already uses one.
                 MoreOptions(
+                  // A chosen routine reveals its editable steps even if this
+                  // disclosure was previously closed.
+                  key: ValueKey(_routineRevision),
                   initiallyOpen: _due != null ||
                       _steps.isNotEmpty ||
                       _notes.text.isNotEmpty ||
@@ -425,14 +475,14 @@ class _ChoreEditorScreenState extends State<ChoreEditorScreen> {
     String? preview;
     if (_kind == _OwnerKind.turns && _turns.length >= 2) {
       final r = _owner(app) as OwnerRotation;
-      preview = rotationWords(
-        r,
-        app.today,
-        app.today,
-        f,
-        (id) => den.member(id)?.name ?? 'someone',
-        weekStart: den.family?.weekStart ?? 0,
-      );
+      final dates = _spec!.occurrences(app.today).take(3);
+      final turns = <String>[];
+      for (final date in dates) {
+        final index = rotationIndex(r, date, den.family?.weekStart ?? 0);
+        final name = den.member(r.ids[index])?.name ?? 'someone';
+        turns.add('${f.relative(date, app.today)} · $name');
+      }
+      if (turns.isNotEmpty) preview = turns.join('\n');
     }
     return [
       const FieldLabel('Who does it'),
@@ -516,20 +566,30 @@ class _ChoreEditorScreenState extends State<ChoreEditorScreen> {
       Repeat.once: 'Once',
     };
     return [
-      FieldLabel('When', trailing: spec.raw != null ? Text(spec.words(f), style: context.type.meta(c.ink2)) : null),
+      const FieldLabel('When'),
+      if (spec.raw != null || (spec.repeat == Repeat.daily && spec.interval > 1))
+        Padding(
+          padding: const EdgeInsets.only(bottom: Sp.s),
+          child: Text(spec.words(f), style: context.type.meta(c.ink2)),
+        ),
       Wrap(
         spacing: Sp.s,
         runSpacing: Sp.s,
         children: [
           for (final e in choices.entries)
-            TagChip(label: e.value, selected: spec.raw == null && spec.repeat == e.key, onTap: () => set(e.key)),
+            TagChip(
+              label: e.value,
+              selected: spec.raw == null && spec.repeat == e.key && !(e.key == Repeat.daily && spec.interval > 1),
+              onTap: () => set(e.key),
+            ),
         ],
       ),
       const SizedBox(height: Sp.s),
       if (spec.repeat == Repeat.days && spec.raw == null)
         DayToggles(days: spec.days, weekStart: weekStart, onChanged: (d) => setState(() => spec.days = d)),
       if (spec.repeat == Repeat.everyWeeks && spec.raw == null) ...[
-        Row(
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text('Every', style: context.type.body(c.ink)),
             const SizedBox(width: Sp.s),
@@ -548,7 +608,8 @@ class _ChoreEditorScreenState extends State<ChoreEditorScreen> {
         DayToggles(days: spec.days, weekStart: weekStart, onChanged: (d) => setState(() => spec.days = d)),
       ],
       if (spec.repeat == Repeat.monthly && spec.raw == null)
-        Row(
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text('On day', style: context.type.body(c.ink)),
             const SizedBox(width: Sp.s),
@@ -574,7 +635,8 @@ class _ChoreEditorScreenState extends State<ChoreEditorScreen> {
       if (spec.repeat != Repeat.once)
         Padding(
           padding: const EdgeInsets.only(top: Sp.xs),
-          child: Row(
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text('Starting', style: context.type.body(c.ink2)),
               const SizedBox(width: Sp.s),
@@ -623,6 +685,7 @@ class _ChoreEditorScreenState extends State<ChoreEditorScreen> {
                 onChanged: () => setState(() {}),
                 onRemove: () => setState(() {
                   _steps.remove(s);
+                  WidgetsBinding.instance.addPostFrameCallback((_) => s.text.dispose());
                 }),
               ),
           ],
@@ -709,7 +772,7 @@ class _TurnChip extends StatelessWidget {
           customBorder: const StadiumBorder(),
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 40),
+            constraints: const BoxConstraints(minHeight: Targets.adult),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(4, 4, 14, 4),
               child: Row(
@@ -717,7 +780,7 @@ class _TurnChip extends StatelessWidget {
                 children: [
                   DenAvatar(member, size: 30),
                   const SizedBox(width: Sp.s),
-                  Text(member.name, style: context.type.body(selected ? c.onInk : c.ink)),
+                  Flexible(child: Text(member.name, style: context.type.body(selected ? c.onInk : c.ink))),
                   if (selected) ...[
                     const SizedBox(width: Sp.s),
                     Text('${position + 1}', style: context.type.bodyStrong(c.onInk)),

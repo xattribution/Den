@@ -407,6 +407,14 @@ Future<void> wallWrite(
 DenAction wallChoreAction(ChoreDay day, Member? actor) =>
     day.owner == null || day.owner == actor?.id ? DenAction.completeOwnChore : DenAction.completeAnyChore;
 
+/// A household list due today takes precedence over the usual pinned one.
+ListState? _wallGroceries(Den den, TodayView view) {
+  final due = view.lists.where((l) => l.list.kind == ListKind.shopping && l.list.link == null && l.list.space == Space.family).firstOrNull;
+  if (due != null) return due;
+  final usual = den.defaultGroceries;
+  return usual != null && usual.list.pinned ? usual : null;
+}
+
 /// Today's chores per person with big checks, then the pinned grocery list.
 class _TodayStrip extends StatelessWidget {
   const _TodayStrip({required this.onAct, this.onlyAnyone = false});
@@ -423,9 +431,7 @@ class _TodayStrip extends StatelessWidget {
     final view = den.today();
     final chores = onlyAnyone ? view.chores.where((d) => d.owner == null).toList() : view.chores;
     final groups = choreGroups(den.members, chores);
-    final groceries =
-        view.lists.where((l) => l.list.kind == ListKind.shopping).firstOrNull ??
-        den.lists.where((l) => l.list.pinned && l.list.kind == ListKind.shopping).firstOrNull;
+    final groceries = _wallGroceries(den, view);
     final done = chores.where((d) => d.done).length;
 
     return ListView(
@@ -550,6 +556,7 @@ class _ListPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final seeOnly = context.den.seeOnlyList(state.list);
     final open = state.items.where((i) => !i.checked).toList();
     final shown = limit == null ? open : open.take(limit!).toList();
     final more = open.length - shown.length;
@@ -567,10 +574,12 @@ class _ListPanel extends StatelessWidget {
                   done: false,
                   size: 32,
                   label: item.text,
-                  onChanged: (v) async {
-                    await wallWrite(context, (_) => DenAction.checkItems, () => context.listActions.setChecked(item, v));
-                    onAct();
-                  },
+                  onChanged: seeOnly
+                      ? null
+                      : (v) async {
+                          await wallWrite(context, (_) => DenAction.checkItems, () => context.listActions.setChecked(item, v));
+                          onAct();
+                        },
                 ),
                 Expanded(
                   child: Text(
@@ -711,9 +720,7 @@ class _TodayBand extends StatelessWidget {
     final view = den.today();
     final chores = onlyAnyone ? view.chores.where((d) => d.owner == null).toList() : view.chores;
     final groups = choreGroups(den.members, chores);
-    final groceries =
-        view.lists.where((l) => l.list.kind == ListKind.shopping).firstOrNull ??
-        den.lists.where((l) => l.list.pinned && l.list.kind == ListKind.shopping).firstOrNull;
+    final groceries = _wallGroceries(den, view);
 
     final columns = <Widget>[
       for (final g in groups)

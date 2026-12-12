@@ -37,7 +37,7 @@ GoRoute settingsRoute({List<RouteBase> more = const []}) => GoRoute(
         GoRoute(path: 'backups', builder: (_, _) => const BackupsScreen()),
         GoRoute(
           path: 'linked',
-          builder: (_, _) => const LinkedFamiliesScreen(),
+          builder: (_, s) => LinkedFamiliesScreen(listId: s.uri.queryParameters['list']),
           routes: [GoRoute(path: ':id', builder: (_, s) => LinkedFamilyScreen(id: s.pathParameters['id']!))],
         ),
       ],

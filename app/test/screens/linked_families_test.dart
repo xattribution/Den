@@ -41,11 +41,18 @@ void main() {
   testWidgets('a list another family shares to see says whose it is, and takes nothing new', (tester) async {
     final state = await demo(tester);
     await linkSmiths(tester, state);
+    await tester.runAsync(() => state.den.writeLinked(
+          RecordType.item,
+          'smithbreaditem00',
+          Space.family,
+          {'list': 'smithgrocerylist', 'text': 'Bread', 'checked': true},
+        ));
     await pumpScreen(tester, const ListDetailScreen(id: 'smithgrocerylist'), state: state);
     await tester.pumpAndSettle();
     expect(words("The Smith family's list, to see"), findsOneWidget);
     expect(words('Milk'), findsOneWidget);
     expect(find.byType(AddItemRow), findsNothing);
+    expect(find.textContaining('Clear checked'), findsNothing);
   });
 
   testWidgets('a linked family\'s page shows what they share, and a parent picks what goes to them', (tester) async {
@@ -62,6 +69,35 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
     expect(state.den.familyLink(id)!.share[Shared.calendar], ShareLevel.see);
+  });
+
+  testWidgets('Share live edits just the chosen list and refuses a private list', (tester) async {
+    final state = await demo(tester);
+    final link = await linkSmiths(tester, state);
+    final list = state.den.defaultGroceries!.list.id;
+    await pumpScreen(tester, LinkedFamiliesScreen(listId: list), state: state);
+    expect(words('Your calendar'), findsNothing);
+    await tester.tap(words('See'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await tester.pumpAndSettle();
+    expect(state.den.familyLink(link)!.share, {list: ShareLevel.see});
+    final secret = await tester.runAsync(() => state.den.addList(title: 'Presents', audience: Audience.parents));
+    await pumpScreen(tester, LinkedFamiliesScreen(listId: secret!), state: state);
+    expect(words('See'), findsNothing);
+    expect(find.textContaining('Presents'), findsNothing);
+  });
+
+  testWidgets('only family-wide lists can be offered to another household', (tester) async {
+    final state = await demo(tester);
+    final id = await linkSmiths(tester, state);
+    await tester.runAsync(() async {
+      await state.den.addList(title: 'Birthday presents', audience: Audience.parents);
+      await state.den.addList(title: 'Picnic supplies');
+    });
+    await pumpScreen(tester, LinkedFamilyScreen(id: id), state: state, size: const Size(390, 2000));
+    expect(words('Picnic supplies'), findsOneWidget);
+    expect(words('Birthday presents'), findsNothing);
+    expect(find.textContaining('notes and locations'), findsOneWidget);
   });
 
   testWidgets('Linked families lists each family; Link a family shows the address to send', (tester) async {
