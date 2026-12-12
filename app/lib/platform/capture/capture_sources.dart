@@ -27,6 +27,7 @@ class DeviceCaptureSources implements CaptureSources {
 
   final _picker = ImagePicker();
   final _speech = SpeechToText();
+  int _generation = 0;
   Completer<String?>? _listening;
   String _heard = '';
 
@@ -44,7 +45,11 @@ class DeviceCaptureSources implements CaptureSources {
   Future<CaptureFile?> snap() async {
     final shot = await _picker.pickImage(source: ImageSource.camera, maxWidth: 2000, maxHeight: 2000, imageQuality: 85);
     if (shot == null) return null;
-    return CaptureFile(await shot.readAsBytes(), shot.mimeType ?? CaptureFile.mimeTypeFor(shot.name) ?? 'image/jpeg', name: shot.name);
+    return CaptureFile(
+      await shot.readAsBytes(),
+      shot.mimeType ?? CaptureFile.mimeTypeFor(shot.name) ?? 'image/jpeg',
+      name: shot.name,
+    );
   }
 
   @override
@@ -64,7 +69,9 @@ class DeviceCaptureSources implements CaptureSources {
 
   @override
   Future<String?> listen({required void Function(String words) onWords}) async {
+    final generation = ++_generation;
     final ready = await _speech.initialize(onError: _failed, onStatus: _status);
+    if (generation != _generation) return null;
     if (!ready) {
       throw const ReaderException('Den needs the microphone and speech recognition. Turn them on for Den in Settings.');
     }
@@ -72,6 +79,7 @@ class DeviceCaptureSources implements CaptureSources {
     final done = _listening = Completer<String?>();
     await _speech.listen(
       onResult: (SpeechRecognitionResult r) {
+        if (generation != _generation || done.isCompleted) return;
         _heard = r.recognizedWords;
         onWords(_heard);
         if (r.finalResult) _finish();
@@ -98,9 +106,11 @@ class DeviceCaptureSources implements CaptureSources {
     if (e.errorMsg.contains('no_match') || e.errorMsg.contains('speech_timeout')) {
       listening.complete(_heard.isEmpty ? null : _heard);
     } else {
-      listening.completeError(const ReaderException(
-        'This device can\'t recognize speech without the internet. Type it instead, or turn on offline speech in its settings.',
-      ));
+      listening.completeError(
+        const ReaderException(
+          'This device can\'t recognize speech without the internet. Type it instead, or turn on offline speech in its settings.',
+        ),
+      );
     }
   }
 
@@ -113,7 +123,12 @@ class DeviceCaptureSources implements CaptureSources {
 
   @override
   Future<void> stopListening() async {
-    await _speech.stop();
-    _finish();
+    ++_generation;
+    final current = _listening;
+    try {
+      await _speech.stop();
+    } finally {
+      if (identical(_listening, current)) _finish();
+    }
   }
 }

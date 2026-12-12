@@ -6,6 +6,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../app/app_state.dart';
 import '../../../design/chore_pictograms.dart';
 import '../../../design/layout.dart';
+import '../../../design/sheet.dart';
 import '../../../design/motion.dart';
 import '../../../design/tokens.dart';
 import '../../../design/widgets.dart';
@@ -13,6 +14,8 @@ import '../../../design/words.dart';
 import '../state/points_model.dart';
 import '../state/reward_actions.dart';
 import '../widgets/give_stars.dart';
+import '../widgets/achievements.dart';
+import '../widgets/points_switch.dart';
 import '../words/points_words.dart';
 
 /// Stars and rewards, built from the same system as Chores (there is no board of its own):
@@ -47,7 +50,44 @@ class _PointsScreenState extends State<PointsScreen> {
     final result = await perform(context, () => context.rewardActions.decide(r, approve: approve));
     if (result == null || !mounted) return;
     final what = reward?.title ?? 'The reward';
-    setState(() => _decided[r.id] = (message: approve ? '$what approved for $name' : '$what declined for $name', receipt: result.receipt));
+    setState(
+      () =>
+          _decided[r.id] = (message: approve ? '$what approved for $name' : '$what declined for $name', receipt: result.receipt),
+    );
+  }
+
+  Future<void> _rules() async {
+    final app = DenScope.read(context);
+    final family = app.den.familyId;
+    final choice = await showDenSheet<String>(
+      context,
+      builder: (ctx) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SheetHeader(title: 'Reward settings'),
+            const PointsSwitch(),
+            NavRow(
+              label: 'Achievement levels',
+              detail: 'Set how many stars earn a level',
+              icon: PhosphorIconsRegular.medal,
+              onTap: () => Navigator.pop(ctx, 'levels'),
+            ),
+            const SizedBox(height: Sp.m),
+            Text('Child permissions', style: ctx.text.label(ctx.colors.ink)),
+            for (final m in app.den.members.where((m) => m.isKid))
+              NavRow(label: m.name, leading: DenAvatar(m), onTap: () => Navigator.pop(ctx, m.id)),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null || app.den.familyId != family || !app.allows(DenAction.manageFamily)) return;
+    if (choice == 'levels') {
+      showLevels(context, app.den.family?.ladderStep ?? 10);
+    } else {
+      context.push('/family/member/$choice');
+    }
   }
 
   Future<void> _give([String? member]) async {
@@ -72,13 +112,9 @@ class _PointsScreenState extends State<PointsScreen> {
       final canTurnOn = app.allowsTrust(DenAction.manageFamily);
       return Scaffold(
         appBar: AppBar(),
-        body: EmptyState(
-          message: canTurnOn
-              ? 'Stars are off for this family. Turn them on in Settings, under Family.'
-              : 'Stars are off for this family. A parent can turn them on.',
-          actionLabel: canTurnOn ? 'Open Settings' : null,
-          onAction: canTurnOn ? () => context.push('/settings') : null,
-        ),
+        body: canTurnOn
+            ? const Padding(padding: EdgeInsets.all(20), child: PointsSwitch())
+            : const EmptyState(message: 'Stars are off for this family. A parent can turn them on.'),
       );
     }
 
@@ -127,7 +163,8 @@ class _PointsScreenState extends State<PointsScreen> {
                   for (final m in holders)
                     _Balance(
                       member: m,
-                      stars: summary.totals[m.id] ?? 0,
+                      stars: summary.available(m.id),
+                      reserved: (summary.totals[m.id] ?? 0) - summary.available(m.id),
                       goal: currentGoal(summary, m.id, app.today),
                       onTap: manage && m.id != me?.id ? () => _give(m.id) : null,
                     ),
@@ -160,7 +197,12 @@ class _PointsScreenState extends State<PointsScreen> {
             trailing: manage ? SectionLink('New goal', onTap: () => context.push('/points/goal/new')) : null,
             carded: false,
             child: summary.goals.isEmpty
-                ? const GroupCard(child: EmptyState(compact: true, message: 'No goals yet. A goal is a number of stars to reach by the end of the week.'))
+                ? const GroupCard(
+                    child: EmptyState(
+                      compact: true,
+                      message: 'No goals yet. A goal is a number of stars to reach by the end of the week.',
+                    ),
+                  )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -172,6 +214,25 @@ class _PointsScreenState extends State<PointsScreen> {
                   ),
           );
 
+    final ladder = LadderSection(summary: summary);
+    final retired = den.rewards.where((r) => !r.active).toList();
+    final archive = !manage || retired.isEmpty
+        ? null
+        : DenSection(
+            title: 'Retired rewards',
+            child: Column(
+              children: [
+                for (final r in retired)
+                  NavRow(
+                    label: r.title,
+                    detail: '${r.cost} stars',
+                    value: 'Restore',
+                    chevron: false,
+                    onTap: () => attempt(context, () => context.rewardActions.setRewardActive(r, true)),
+                  ),
+              ],
+            ),
+          );
     final recent = _Recent(lines: summary.recent, shown: _recentShown, onMore: () => setState(() => _recentShown += 20));
 
     return Scaffold(
@@ -181,12 +242,22 @@ class _PointsScreenState extends State<PointsScreen> {
           final two = constraints.maxWidth >= PointsScreen.twoColumns;
           final side = two ? 32.0 : (compact ? DenLayout.gutter : 24.0);
           Widget column(List<Widget?> parts) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (i, p) in parts.nonNulls.indexed) ...[if (i > 0) const SizedBox(height: DenLayout.sectionGap), p],
-                ],
-              );
-          final header = PageHeader(title: 'Stars and rewards', large: !compact);
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, p) in parts.nonNulls.indexed) ...[if (i > 0) const SizedBox(height: DenLayout.sectionGap), p],
+            ],
+          );
+          final header = PageHeader(
+            title: 'Stars and rewards',
+            large: !compact,
+            trailing: app.allows(DenAction.manageFamily)
+                ? IconButton(
+                    tooltip: 'Reward settings',
+                    icon: const Icon(PhosphorIconsRegular.slidersHorizontal),
+                    onPressed: _rules,
+                  )
+                : null,
+          );
           return ListView(
             padding: EdgeInsets.fromLTRB(side, 0, side, Sp.xxl),
             children: [
@@ -196,13 +267,13 @@ class _PointsScreenState extends State<PointsScreen> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: column([approvals, balances, goals])),
+                    Expanded(child: column([approvals, balances, ladder, goals])),
                     const SizedBox(width: DenLayout.sectionGap),
-                    Expanded(child: column([store, recent])),
+                    Expanded(child: column([store, archive, recent])),
                   ],
                 )
               else
-                column([approvals, balances, store, goals, recent]),
+                column([approvals, balances, store, ladder, goals, archive, recent]),
             ],
           );
         },
@@ -247,10 +318,11 @@ class _PointsScreenState extends State<PointsScreen> {
 /// One person's stars: their face and name, the bar toward their goal and what it's for, and
 /// the count. A parent taps it to give or take stars.
 class _Balance extends StatelessWidget {
-  const _Balance({required this.member, required this.stars, required this.goal, required this.onTap});
+  const _Balance({required this.member, required this.stars, required this.reserved, required this.goal, required this.onTap});
 
   final Member member;
   final int stars;
+  final int reserved;
   final (GoalStanding, Standing)? goal;
   final VoidCallback? onTap;
 
@@ -282,6 +354,7 @@ class _Balance extends StatelessWidget {
                     const Star(size: 18),
                   ],
                 ),
+                if (reserved > 0) Text('$reserved held for requests · $stars available', style: t.meta(c.ink2)),
                 if (g != null) ...[
                   const SizedBox(height: 6),
                   ProgressBar(fraction: goalFraction(g.$1, g.$2), color: c.marker(member.marker), label: '${member.name}, $line'),
@@ -294,9 +367,19 @@ class _Balance extends StatelessWidget {
         ],
       ),
     );
-    final labelled = Semantics(label: '${member.name}, $stars stars${line == null ? '' : ', $line'}', excludeSemantics: true, child: row);
+    final labelled = Semantics(
+      label: '${member.name}, $stars stars${line == null ? '' : ', $line'}',
+      excludeSemantics: true,
+      child: row,
+    );
     if (onTap == null) return labelled;
-    return DenPressable(onTap: onTap, scale: false, shape: const RoundedRectangleBorder(), semanticLabel: 'Give or take stars for ${member.name}', child: labelled);
+    return DenPressable(
+      onTap: onTap,
+      scale: false,
+      shape: const RoundedRectangleBorder(),
+      semanticLabel: 'Give or take stars for ${member.name}',
+      child: labelled,
+    );
   }
 }
 
@@ -333,7 +416,9 @@ class _Store extends StatelessWidget {
           ? GroupCard(
               child: EmptyState(
                 compact: true,
-                message: manage ? 'No rewards yet. Add what stars can buy: a later bedtime, picking dinner.' : 'No rewards yet. A parent can add some.',
+                message: manage
+                    ? 'No rewards yet. Add what stars can buy: a later bedtime, picking dinner.'
+                    : 'No rewards yet. A parent can add some.',
               ),
             )
           : LayoutBuilder(
@@ -441,10 +526,7 @@ class _RewardCard extends StatelessWidget {
               Text('${reward.cost}', style: t.body(c.ink)),
               const SizedBox(width: 4),
               const Star(size: 16),
-              if (noAsking) ...[
-                const SizedBox(width: Sp.s),
-                Flexible(child: Text('no asking', style: t.meta(c.ink2))),
-              ],
+              if (noAsking) ...[const SizedBox(width: Sp.s), Flexible(child: Text('no asking', style: t.meta(c.ink2)))],
             ],
           ),
           if (foot != null) ...[const SizedBox(height: Sp.m), foot],
@@ -484,7 +566,12 @@ class _GoalCard extends StatelessWidget {
         children: [
           Text(tidy(goal.title), style: t.rowTitle(c.ink)),
           const SizedBox(height: 2),
-          Text(tidy('Reach $target stars, $when${goal.reward.isEmpty ? '' : '. ${goal.reward}'}'), style: t.meta(c.ink2)),
+          Text(
+            tidy(
+              '${goal.mode == GoalMode.race ? "First to" : "Reach"} $target stars, $when${goal.reward.isEmpty ? '' : '. ${goal.reward}'}',
+            ),
+            style: t.meta(c.ink2),
+          ),
         ],
       ),
     );
@@ -511,7 +598,10 @@ class _GoalCard extends StatelessWidget {
                     children: [
                       DenAvatar(m, size: 26),
                       const SizedBox(width: Sp.s),
-                      SizedBox(width: 72, child: Text(m.name, style: t.body(c.ink), overflow: TextOverflow.ellipsis)),
+                      SizedBox(
+                        width: 72,
+                        child: Text(m.name, style: t.body(c.ink), overflow: TextOverflow.ellipsis),
+                      ),
                       const SizedBox(width: Sp.s),
                       Expanded(
                         child: ProgressBar(
@@ -521,7 +611,14 @@ class _GoalCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: Sp.m),
-                      Text(s.earned >= target ? 'Reached' : '${s.earned} of $target', style: s.earned >= target ? t.meta(c.ink).bold : t.meta(c.ink2)),
+                      Text(
+                        goal.mode == GoalMode.race && standing.winner == s.member
+                            ? 'Won'
+                            : s.earned >= target
+                            ? 'Reached'
+                            : '${s.earned} of $target',
+                        style: s.earned >= target ? t.meta(c.ink).bold : t.meta(c.ink2),
+                      ),
                     ],
                   ),
                 ),
@@ -577,8 +674,10 @@ class _Recent extends StatelessWidget {
                                 children: [
                                   Text(tidy(line.reason.isEmpty ? _sourceWords(line.source) : line.reason), style: t.body(c.ink)),
                                   Text(
-                                    tidy('${app.memberById(line.member)?.name ?? 'Someone'}, '
-                                        '${f.relative(f.localDate(line.when), app.today)} at ${f.time(line.when)}'),
+                                    tidy(
+                                      '${app.memberById(line.member)?.name ?? 'Someone'}, '
+                                      '${f.relative(f.localDate(line.when), app.today)} at ${f.time(line.when)}',
+                                    ),
                                     style: t.meta(c.ink2),
                                   ),
                                 ],
@@ -600,9 +699,9 @@ class _Recent extends StatelessWidget {
   }
 
   static String _sourceWords(PointsSource s) => switch (s) {
-        PointsSource.chore => 'Chore done',
-        PointsSource.step => 'Step done',
-        PointsSource.adjustment => 'Stars from a parent',
-        PointsSource.reward => 'Reward',
-      };
+    PointsSource.chore => 'Chore done',
+    PointsSource.step => 'Step done',
+    PointsSource.adjustment => 'Stars from a parent',
+    PointsSource.reward => 'Reward',
+  };
 }

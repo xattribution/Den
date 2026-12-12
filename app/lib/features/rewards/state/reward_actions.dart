@@ -26,18 +26,17 @@ class RewardActions {
     required String? end,
     required GoalRepeat repeat,
     required String reward,
-  }) =>
-      _actions.run('save_goal', {
-        if (existing != null) 'goal': existing.id,
-        'title': title,
-        'target': target,
-        'mode': mode.name,
-        'people': members ?? const <String>[],
-        'start': start,
-        'end': end ?? '',
-        'repeat': repeat.name,
-        'reward': reward,
-      });
+  }) => _actions.run('save_goal', {
+    if (existing != null) 'goal': existing.id,
+    'title': title,
+    'target': target,
+    'mode': mode.name,
+    'people': members ?? const <String>[],
+    'start': start,
+    'end': end ?? '',
+    'repeat': repeat.name,
+    'reward': reward,
+  });
 
   /// Removes [goal]; its receipt brings it back.
   Future<ActionResult> deleteGoal(Goal goal) => _actions.run('delete_goal', {'goal': goal.id});
@@ -49,15 +48,14 @@ class RewardActions {
     required int cost,
     required String icon,
     required bool needsApproval,
-  }) =>
-      _actions.run('save_reward', {
-        if (existing != null) 'reward': existing.id,
-        'title': title,
-        'cost': cost,
-        // A pictogram another app stored stays as it is unless someone picks a new one.
-        if (existing == null || icon != existing.icon) 'icon': icon,
-        'needs_approval': needsApproval,
-      });
+  }) => _actions.run('save_reward', {
+    if (existing != null) 'reward': existing.id,
+    'title': title,
+    'cost': cost,
+    // A pictogram another app stored stays as it is unless someone picks a new one.
+    if (existing == null || icon != existing.icon) 'icon': icon,
+    'needs_approval': needsApproval,
+  });
 
   /// Retires [reward] (or brings it back with [active]); stars already spent stay spent.
   Future<ActionResult> setRewardActive(Reward reward, bool active) =>
@@ -70,6 +68,8 @@ class RewardActions {
   /// Approves or declines a reward request.
   Future<ActionResult> decide(Redemption request, {required bool approve}) =>
       _actions.run('decide_reward_request', {'request': request.id, 'approve': approve});
+
+  Future<ActionResult> setLevelStep(int step) => _actions.run('update_family_settings', {'ladder_step': step});
 
   /// Turns stars on or off for the family.
   Future<ActionResult> setPointsOn(bool on) => _actions.run('update_family_settings', {'points_enabled': on});

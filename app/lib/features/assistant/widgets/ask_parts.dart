@@ -58,9 +58,7 @@ class ChangeRows extends StatelessWidget {
   Widget build(BuildContext context) => GroupCard(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: ruled([
-        for (final l in lines) _ChangeRow(line: l, color: color, onUndo: onUndo, kid: kid),
-      ], indent: 26 + Sp.m),
+      children: ruled([for (final l in lines) _ChangeRow(line: l, color: color, onUndo: onUndo, kid: kid)], indent: 26 + Sp.m),
     ),
   );
 }
@@ -352,7 +350,7 @@ class AskBar extends StatelessWidget {
         ? null
         : RoundButton(
             icon: listening ? PhosphorIconsFill.stop : PhosphorIconsRegular.microphone,
-            label: listening ? 'Stop listening' : 'Say it',
+            label: listening ? 'Stop listening' : 'Talk with Den',
             onTap: onSpeak,
             fill: listening ? c.primary : c.card,
             color: listening ? c.onPrimary : c.ink,

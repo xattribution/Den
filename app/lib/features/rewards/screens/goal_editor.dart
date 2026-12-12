@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../design/tokens.dart';
+import '../../../design/motion.dart';
 import '../../../design/widgets.dart';
 import '../../../app/app_state.dart';
 import '../../../design/forms/forms.dart';
@@ -25,6 +26,7 @@ class _GoalEditorScreenState extends State<GoalEditorScreen> {
   final _title = TextEditingController();
   final _reward = TextEditingController();
   int _target = 25;
+  GoalMode _mode = GoalMode.target;
 
   /// Null means every kid.
   List<String>? _members;
@@ -53,6 +55,7 @@ class _GoalEditorScreenState extends State<GoalEditorScreen> {
     _title.text = goal.title;
     _reward.text = goal.reward;
     _target = goal.target;
+    _mode = goal.mode;
     _members = goal.members == null ? null : [...goal.members!];
     _repeat = goal.repeat;
     _start = goal.start.isEmpty ? app.today : goal.start;
@@ -81,9 +84,7 @@ class _GoalEditorScreenState extends State<GoalEditorScreen> {
         _existing,
         title: _title.text.trim(),
         target: _target,
-        // One kind of goal: everyone in it who reaches the target gets there. A race stored by
-        // an older app becomes one when it's saved here.
-        mode: GoalMode.target,
+        mode: _mode,
         members: _members,
         start: _start,
         end: end,
@@ -126,9 +127,10 @@ class _GoalEditorScreenState extends State<GoalEditorScreen> {
     return switch (_repeat) {
       GoalRepeat.weekly => 'Reach $_target stars by $last, each week',
       GoalRepeat.monthly => 'Reach $_target stars by the end of each month',
-      GoalRepeat.none => _end == null
-          ? 'Reach $_target stars, starting ${f.relative(_start!, app.today).toLowerCase()}'
-          : 'Reach $_target stars by ${f.short(_end!)}',
+      GoalRepeat.none =>
+        _end == null
+            ? 'Reach $_target stars, starting ${f.relative(_start!, app.today).toLowerCase()}'
+            : 'Reach $_target stars by ${f.short(_end!)}',
     };
   }
 
@@ -197,31 +199,41 @@ class _GoalEditorScreenState extends State<GoalEditorScreen> {
                 ),
                 FieldError(_titleError),
                 const FieldLabel('Who is in it'),
-                Wrap(
-                  spacing: Sp.s,
-                  runSpacing: Sp.s,
-                  children: [
-                    AnyoneChip(
-                      label: 'Every kid',
-                      selected: _members == null,
-                      onTap: () => setState(() {
-                        _members = _members == null ? [] : null;
-                        _membersError = null;
-                      }),
-                    ),
-                    for (final m in people)
-                      PersonPill(
-                        face: DenAvatar(m, size: 32),
-                        name: m.name,
-                        selected: _members?.contains(m.id) ?? false,
-                        onTap: () => setState(() {
-                          final next = [...?_members];
-                          if (!next.remove(m.id)) next.add(m.id);
-                          _members = next;
-                          _membersError = null;
-                        }),
-                      ),
-                  ],
+                SwitchRow(
+                  label: 'Every kid',
+                  info: 'Turn off to choose individual people.',
+                  value: _members == null,
+                  onChanged: (every) => setState(() {
+                    _members = every
+                        ? null
+                        : [
+                            for (final m in people)
+                              if (m.isKid) m.id,
+                          ];
+                    _membersError = null;
+                  }),
+                ),
+                DenReveal(
+                  visible: _members != null,
+                  child: Column(
+                    children: [
+                      for (final m in people)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          secondary: DenAvatar(m, size: 32),
+                          title: Text(m.name, style: context.text.body(c.ink)),
+                          value: _members?.contains(m.id) ?? false,
+                          onChanged: (checked) => setState(() {
+                            if (checked == true) {
+                              _members?.add(m.id);
+                            } else {
+                              _members?.remove(m.id);
+                            }
+                            _membersError = null;
+                          }),
+                        ),
+                    ],
+                  ),
                 ),
                 FieldError(_membersError),
                 const FieldLabel('Stars to reach', info: 'Only stars earned while the goal counts add up toward it.'),
@@ -237,23 +249,25 @@ class _GoalEditorScreenState extends State<GoalEditorScreen> {
                   ),
                 ),
                 const SizedBox(height: Sp.s),
-                Wrap(
-                  spacing: Sp.s,
-                  runSpacing: Sp.s,
-                  children: [
-                    for (final n in const [10, 25, 50, 100])
-                      TagChip(label: '$n', selected: _target == n, onTap: () => setState(() => _target = n)),
-                  ],
+                Slider(
+                  value: _target.clamp(1, 100).toDouble(),
+                  min: 1,
+                  max: 100,
+                  divisions: 99,
+                  label: '$_target stars',
+                  onChanged: (v) => setState(() => _target = v.round()),
+                ),
+                SwitchRow(
+                  label: 'First to finish wins',
+                  info: 'Leave off so everyone can reach the goal.',
+                  value: _mode == GoalMode.race,
+                  onChanged: (v) => setState(() => _mode = v ? GoalMode.race : GoalMode.target),
                 ),
                 const FieldLabel('Counts'),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: DenSegmented<GoalRepeat>(
-                    options: const {
-                      GoalRepeat.weekly: 'Each week',
-                      GoalRepeat.monthly: 'Each month',
-                      GoalRepeat.none: 'Once',
-                    },
+                    options: const {GoalRepeat.weekly: 'Each week', GoalRepeat.monthly: 'Each month', GoalRepeat.none: 'Once'},
                     value: _repeat,
                     onChanged: (v) => setState(() => _repeat = v),
                   ),
@@ -275,10 +289,7 @@ class _GoalEditorScreenState extends State<GoalEditorScreen> {
                       PickerButton.outlined(
                         icon: PhosphorIconsRegular.calendarBlank,
                         label: _end == null ? 'No end' : f.relative(_end!, app.today),
-                        onTap: () => _pickDate(
-                          _end,
-                          (d) => setState(() => _end = d),
-                        ),
+                        onTap: () => _pickDate(_end, (d) => setState(() => _end = d)),
                         onClear: _end == null ? null : () => setState(() => _end = null),
                       ),
                     ],
@@ -295,10 +306,7 @@ class _GoalEditorScreenState extends State<GoalEditorScreen> {
                   style: context.type.body(c.ink),
                   decoration: const InputDecoration(hintText: 'Pick the movie'),
                 ),
-                if (!_isNew) ...[
-                  const SizedBox(height: Sp.xxl),
-                  DestructiveButton(label: 'Delete goal', onPressed: _delete),
-                ],
+                if (!_isNew) ...[const SizedBox(height: Sp.xxl), DestructiveButton(label: 'Delete goal', onPressed: _delete)],
               ],
             ),
           ),

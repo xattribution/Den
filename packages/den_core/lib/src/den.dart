@@ -856,7 +856,7 @@ class Den {
     final id = familyId;
     if (id == null || family == null) throw const InvalidInput('There is no family yet');
     final fields = _cleanPatch(patch, {
-      'name', 'timezone', 'weekStart', 'capture', 'pointsEnabled', 'colors', 'oversight', 'assistant', 'groups',
+      'name', 'timezone', 'weekStart', 'capture', 'pointsEnabled', 'ladderStep', 'colors', 'oversight', 'assistant', 'groups',
       // One person's entry, `oversight.<memberId>`, so parents changing different people merge.
       for (final k in patch.keys) if (k.startsWith('oversight.')) k,
     });
@@ -879,6 +879,8 @@ class Den {
     String? revision,
     String? name,
     List<String?>? seats,
+    bool head = false,
+    bool foot = false,
     bool remove = false,
   }) =>
       _locked(() async {
@@ -902,7 +904,7 @@ class Den {
         }
         await _commitNow([
           _Draft(RecordType.family, f.id, Space.family, {
-            'tables.$id': remove ? null : {'name': name?.trim(), 'seats': seats?.toList()},
+            'tables.$id': remove ? null : {'name': name?.trim(), 'seats': seats?.toList(), if (head) 'head': true, if (foot) 'foot': true},
           }),
         ]);
         return id;
@@ -1465,6 +1467,7 @@ class Den {
     'reward.active': true,
     'reward.needsApproval': true,
     'family.pointsEnabled': true,
+    'family.ladderStep': 10,
     'family.colors': 'bright',
   };
 

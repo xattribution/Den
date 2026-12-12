@@ -76,7 +76,7 @@ void main() {
     final parent = den.actor!.id;
     for (final seats in <List<String?>>[
       [null],
-      List.filled(17, null),
+      List.filled(25, null),
       [parent, parent],
       [null, 'guest:  '],
     ]) {

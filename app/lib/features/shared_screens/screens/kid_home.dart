@@ -79,9 +79,8 @@ class KidHome extends StatelessWidget {
             const SizedBox(width: KidLayout.gridGap),
             Expanded(child: today),
           ],
-        )
-      else
-        ?stars,
+        ),
+      if (!besides && stars != null) stars,
       if (readAloud && !pinned) read,
       if (jobs.isEmpty)
         Padding(
@@ -103,6 +102,8 @@ class KidHome extends StatelessWidget {
               _JobTile(job: j, kid: kid, color: color, disc: discs[i].face, pointsOn: pointsOn),
           ],
         ),
+      if(pointsOn && (den.family?.ladderStep??10)>0)
+        AchievementTrack(member:kid,summary:context.view(const PointsModel()),step:den.family?.ladderStep??10),
       if (!reader && pointsOn) _Rewards(kid: kid),
       if (today != null && !besides) today,
     ];

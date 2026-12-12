@@ -20,7 +20,7 @@ import 'item_adder.dart';
 
 /// One list's content (Lists.dc.html): when it's needed by, the one add field ("2 milk
 /// @Costco, eggs") with where new things go, and the items (on a shopping list grouped by store,
-/// with store chips to show one). Checking is one tap and happens in place: the item stays where
+/// with a menu to show one). Checking is one tap and happens in place: the item stays where
 /// it is, crossed off, until "Clear checked" ([ClearChecked], floating over the page) takes the
 /// checked ones away. A shopper can turn on "Still need" to hide checked items
 /// for this visit. Adding, removing and "Add to groceries" offer Undo.
@@ -37,7 +37,7 @@ class ListContent extends StatefulWidget {
 }
 
 class _ListContentState extends State<ListContent> {
-  /// The store chip showing: null shows every store; the empty string the items with none.
+  /// The store filter: null shows every store; the empty string the items with none.
   String? _store;
   bool _onlyOpen = false;
 
@@ -147,7 +147,10 @@ class _ListContentState extends State<ListContent> {
     ]..sort((a, b) => a.order.compareTo(b.order));
 
     // Groups keep the order they first showed in (the family's most used stores first).
-    final present = {for (final i in shown) if ((i.store ?? '').isNotEmpty) i.store!};
+    final present = {
+      for (final i in shown)
+        if ((i.store ?? '').isNotEmpty) i.store!,
+    };
     if (present.any((s) => !_storeOrder.contains(s))) {
       final used = app.den.stores;
       final fresh = present.where((s) => !_storeOrder.contains(s)).toList()
@@ -158,7 +161,10 @@ class _ListContentState extends State<ListContent> {
         });
       _storeOrder.addAll(fresh);
     }
-    final stores = [for (final s in _storeOrder) if (present.contains(s)) s];
+    final stores = [
+      for (final s in _storeOrder)
+        if (present.contains(s)) s,
+    ];
     final noStore = shown.any((i) => (i.store ?? '').isEmpty);
     // Keep an empty selected store visible after clearing its last item, so
     // the filter, add field, Undo and floating action stay in the same scope.
@@ -186,9 +192,7 @@ class _ListContentState extends State<ListContent> {
         onEdit: canEdit ? () => _editItem(item) : null,
         sent: _sent[item.id],
         onSend: kind == ListKind.meal && canEdit && !item.toGroceries ? () => _toGroceries(item) : null,
-        onUndoSend: _sent[item.id]?.receipt?.undoable == true
-            ? () => _undo(_sent[item.id]!, () => _sent.remove(item.id))
-            : null,
+        onUndoSend: _sent[item.id]?.receipt?.undoable == true ? () => _undo(_sent[item.id]!, () => _sent.remove(item.id)) : null,
       );
     }
 
@@ -208,58 +212,73 @@ class _ListContentState extends State<ListContent> {
 
     if (lv.list.link case final link?) {
       final from = app.den.familyLink(link)?.name ?? '';
-      children.add(Padding(
-        padding: const EdgeInsets.only(bottom: Sp.m),
-        child: NoticeLine(
-          icon: PhosphorIconsRegular.usersThree,
-          message: '${linkedFamilyName(from)}\'s list${seeOnly ? ', to see' : ', shared with you'}',
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: Sp.m),
+          child: NoticeLine(
+            icon: PhosphorIconsRegular.usersThree,
+            message: '${linkedFamilyName(from)}\'s list${seeOnly ? ', to see' : ', shared with you'}',
+          ),
         ),
-      ));
+      );
     }
     if (listTiming(app, lv) case final timing?) {
-      children.add(Padding(
-        padding: const EdgeInsets.only(bottom: Sp.m),
-        child: NoticeLine(
-          icon: timing.late ? PhosphorIconsBold.clockCountdown : PhosphorIconsRegular.calendarBlank,
-          message: timing.text,
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: Sp.m),
+          child: NoticeLine(
+            icon: timing.late ? PhosphorIconsBold.clockCountdown : PhosphorIconsRegular.calendarBlank,
+            message: timing.text,
+          ),
         ),
-      ));
+      );
     }
 
     if (!seeOnly) {
-      children.add(DisabledReason(
-      disabled: !canEdit,
-      reason: '${app.me?.name ?? 'You'} can check things off here, but adding needs the lists permission. A parent can turn it on in Family.',
-      child: AddItemRow(
-        hint: switch (kind) {
-          // Short enough to read beside the store chip.
-          ListKind.shopping => 'Add milk, eggs',
-          ListKind.packing => 'Add sunscreen, 2 towels',
-          ListKind.meal => 'Add a meal, like Tacos',
-          ListKind.checklist => 'Add something to do',
-        },
-        enabled: canEdit,
-        autofocus: widget.focusAdd,
-        onAdd: _add,
-        stores: shopping ? [..._storeOrder, for (final s in app.den.stores) if (!_storeOrder.contains(s)) s] : null,
-        store: _addTo,
-        onStore: (store) => setState(() => _addTo = store),
-      ),
-    ));
+      children.add(
+        DisabledReason(
+          disabled: !canEdit,
+          reason:
+              '${app.me?.name ?? 'You'} can check things off here, but adding needs the lists permission. A parent can turn it on in Family.',
+          child: AddItemRow(
+            hint: switch (kind) {
+              // Short enough to read beside the store chip.
+              ListKind.shopping => 'Add milk, eggs',
+              ListKind.packing => 'Add sunscreen, 2 towels',
+              ListKind.meal => 'Add a meal, like Tacos',
+              ListKind.checklist => 'Add something to do',
+            },
+            enabled: canEdit,
+            autofocus: widget.focusAdd,
+            onAdd: _add,
+            stores: shopping
+                ? [
+                    ..._storeOrder,
+                    for (final s in app.den.stores)
+                      if (!_storeOrder.contains(s)) s,
+                  ]
+                : null,
+            store: _addTo,
+            onStore: (store) => setState(() => _addTo = store),
+          ),
+        ),
+      );
     }
     final added = _added;
-    children.add(DenReveal(
-      visible: added != null,
-      child: added == null
-          ? const SizedBox.shrink()
-          : Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Sp.xs),
-              child: DoneRow(
-                message: added.message,
-                onUndo: added.receipt?.undoable == true ? () => _undo(added, () => _added = null) : null,
+    children.add(
+      DenReveal(
+        visible: added != null,
+        child: added == null
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Sp.xs),
+                child: DoneRow(
+                  message: added.message,
+                  onUndo: added.receipt?.undoable == true ? () => _undo(added, () => _added = null) : null,
+                ),
               ),
-            ),
-    ));
+      ),
+    );
 
     if (shopping && (lv.items.isNotEmpty || _store != null || _onlyOpen)) {
       final showStores = byStore && (stores.length > 1 || noStore || _store != null);
@@ -270,75 +289,99 @@ class _ListContentState extends State<ListContent> {
         return n == 0 ? name : '$name $n';
       }
 
-      children.add(Padding(
-        padding: const EdgeInsets.only(top: Sp.l),
-        child: ChipRow(
-          inset: 0,
-          children: [
-            TagChip(
-              label: _onlyOpen ? 'Show checked' : 'Still need ($left)',
-              selected: _onlyOpen,
-              onTap: _toggleOpen,
-            ),
-            if (showStores) ...[
-              TagChip(label: 'All', selected: _store == null, onTap: () => _show(null)),
-              for (final s in stores)
-                TagChip(label: label(s, s), selected: _store == s, onTap: () => _show(_store == s ? null : s)),
-              if (noStore || _store == '')
-                TagChip(label: label('Anywhere', ''), selected: _store == '', onTap: () => _show(_store == '' ? null : '')),
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(top: Sp.l),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (showStores)
+                TextButton.icon(
+                  key: const ValueKey('store-filter'),
+                  icon: const Icon(PhosphorIconsRegular.caretDown, size: 16),
+                  label: Text(
+                    _store == null
+                        ? 'All stores'
+                        : _store!.isEmpty
+                        ? 'Anywhere'
+                        : _store!,
+                  ),
+                  onPressed: () async {
+                    final names = <String?>[null, ...stores, if (noStore || _store == '') ''];
+                    final picked = await showChoiceSheet<int>(
+                      context,
+                      title: 'Show store',
+                      value: names.indexOf(_store),
+                      choices: [
+                        const Choice(0, 'All stores'),
+                        for (final (i, s) in names.indexed.skip(1)) Choice(i, label(s!.isEmpty ? 'Anywhere' : s, s)),
+                      ],
+                    );
+                    if (mounted && picked != null) _show(names[picked]);
+                  },
+                ),
+              TextButton.icon(
+                icon: Icon(_onlyOpen ? PhosphorIconsRegular.eye : PhosphorIconsRegular.funnelSimple, size: 18),
+                label: Text(_onlyOpen ? 'Show checked' : 'Still need ($left)'),
+                onPressed: _toggleOpen,
+              ),
             ],
-          ],
+          ),
         ),
-      ));
+      );
     }
 
     if (groups.values.every((items) => items.isEmpty)) {
       final hasItems = lv.items.any((i) => _store == null || (i.store ?? '') == _store);
-      children.add(Padding(
-        padding: const EdgeInsets.only(top: DenLayout.sectionGap),
-        child: GroupCard(
-          child: EmptyState(
-            compact: true,
-            message: shopping && _onlyOpen && hasItems
-                ? 'Everything here is checked off.'
-                : _store != null
-                    ? 'Nothing here. Tap All to see the whole list.'
-                    : 'Nothing on ${lv.list.title} yet.',
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(top: DenLayout.sectionGap),
+          child: GroupCard(
+            child: EmptyState(
+              compact: true,
+              message: shopping && _onlyOpen && hasItems
+                  ? 'Everything here is checked off.'
+                  : _store != null
+                  ? 'Nothing here. Tap All to see the whole list.'
+                  : 'Nothing on ${lv.list.title} yet.',
+            ),
           ),
         ),
-      ));
+      );
     }
 
     for (final e in groups.entries) {
       if (e.value.isEmpty) continue;
-      children.add(Padding(
-        padding: const EdgeInsets.only(top: DenLayout.sectionGap),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (byStore) ...[
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: DenLayout.headingInset),
-                child: Semantics(
-                  header: true,
-                  child: Text(e.key.isEmpty ? 'Anywhere' : e.key, style: t.label(c.ink2)),
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(top: DenLayout.sectionGap),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (byStore) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: DenLayout.headingInset),
+                  child: Semantics(header: true, child: Text(e.key.isEmpty ? 'Anywhere' : e.key, style: t.label(c.ink2))),
                 ),
+                const SizedBox(height: DenLayout.headingGap),
+              ],
+              GroupCard(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: ruled(e.value.map(row), indent: 42)),
               ),
-              const SizedBox(height: DenLayout.headingGap),
             ],
-            GroupCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: ruled(e.value.map(row), indent: 42))),
-          ],
+          ),
         ),
-      ));
+      );
     }
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
   }
 
   Future<void> _editItem(Item item) => showDenSheet<void>(
-        context,
-        builder: (_) => _ItemSheet(item: item, kind: widget.list.list.kind, onRemove: () => _remove(item)),
-      );
+    context,
+    builder: (_) => _ItemSheet(item: item, kind: widget.list.list.kind, onRemove: () => _remove(item)),
+  );
 }
 
 /// One item: a 28 pt ring, the words, and the quantity at the end; done is a filled ring,
@@ -425,7 +468,9 @@ class _ItemRow extends StatelessWidget {
                         child: Text(
                           tidy(item.text),
                           // Crossed off in ink, the way a pen crosses off a paper list.
-                          style: t.body(checked ? c.ink2 : c.ink).copyWith(
+                          style: t
+                              .body(checked ? c.ink2 : c.ink)
+                              .copyWith(
                                 decoration: checked ? TextDecoration.lineThrough : null,
                                 decorationColor: c.ink,
                                 decorationThickness: 1.5,
@@ -541,23 +586,22 @@ class _ItemSheetState extends State<_ItemSheet> {
       bool autofocus = false,
       TextCapitalization caps = TextCapitalization.sentences,
       double top = Sp.l,
-    }) =>
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(DenLayout.headingInset, top, 0, Sp.xs),
-              child: Text(label, style: t.meta(c.ink2)),
-            ),
-            TextField(
-              controller: controller,
-              autofocus: autofocus,
-              textCapitalization: caps,
-              style: t.body(c.ink),
-              onSubmitted: (_) => _save(),
-            ),
-          ],
-        );
+    }) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(DenLayout.headingInset, top, 0, Sp.xs),
+          child: Text(label, style: t.meta(c.ink2)),
+        ),
+        TextField(
+          controller: controller,
+          autofocus: autofocus,
+          textCapitalization: caps,
+          style: t.body(c.ink),
+          onSubmitted: (_) => _save(),
+        ),
+      ],
+    );
     // The sheet itself rises over the keyboard.
     return Padding(
       padding: const EdgeInsets.fromLTRB(DenLayout.gutter, 0, DenLayout.gutter, Sp.xl),

@@ -5,6 +5,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../app/app_state.dart';
 import '../../../design/forms/fields.dart';
 import '../../../design/sheet.dart';
+import '../../../design/motion.dart';
 import '../../../design/tokens.dart';
 import '../../../design/widgets.dart';
 import '../widgets/family_parts.dart';
@@ -44,7 +45,7 @@ class SeatingScreen extends StatelessWidget {
                   if (manage) OutlinedButton(onPressed: () => edit(table), child: const Text('Edit')),
                 ],
               ),
-              TableChart(den: app.den, seats: _activeSeats(app.den, table)),
+              TableChart(den: app.den, seats: _activeSeats(app.den, table), head: table.head, foot: table.foot),
             ],
           ),
       ],
@@ -69,6 +70,55 @@ class _Editor extends StatefulWidget {
 class _EditorState extends State<_Editor> {
   late final _name = TextEditingController(text: widget.table?.name ?? '');
   late final List<String?> _seats;
+  late bool _head = widget.table?.head ?? false;
+  late bool _foot = widget.table?.foot ?? false;
+  int get sides => _seats.length - (_head ? 1 : 0) - (_foot ? 1 : 0);
+
+  // Stored counterclockwise, beginning at the head when present. Grow at
+  // the foot so nobody already seated moves to the opposite side.
+  void _resize(int n) {
+    final left = (_head ? 1 : 0);
+    final split = left + (sides + 1) ~/ 2;
+    final end = _seats.length - (_foot ? 1 : 0);
+    final a = _seats.sublist(left, split);
+    final b = _seats.sublist(split, end).reversed.toList();
+    final rows = (n + 1) ~/ 2;
+    if (a.whereType<String>().length > rows || b.whereType<String>().length > n ~/ 2) {
+      showNote(context, 'Empty a side seat before shortening the table.');
+      return;
+    }
+    void resize(List<String?> row, int count) {
+      while (row.length > count) {
+        row.removeAt(row.lastIndexOf(null));
+      }
+      row.length = count;
+    }
+
+    resize(a, rows);
+    resize(b, n ~/ 2);
+    setState(() => _seats.replaceRange(left, end, [...a, ...b.reversed]));
+  }
+
+  void _end(bool top, bool add) {
+    final i = top ? 0 : _seats.length - (add ? 0 : 1);
+    if (!add && _seats[i] != null) {
+      showNote(context, 'Empty this seat first.');
+      return;
+    }
+    setState(() {
+      if (add) {
+        _seats.insert(i, null);
+      } else {
+        _seats.removeAt(i);
+      }
+      if (top) {
+        _head = add;
+      } else {
+        _foot = add;
+      }
+    });
+  }
+
   bool _remove = false;
   bool _saving = false;
   String? _error;
@@ -78,7 +128,7 @@ class _EditorState extends State<_Editor> {
     super.initState();
     final den = DenScope.read(context).den;
     _seats = widget.table == null
-        ? List<String?>.filled(den.members.length.clamp(2, 16), null, growable: true)
+        ? List<String?>.filled(den.members.length.clamp(2, 24), null, growable: true)
         : _activeSeats(den, widget.table!);
   }
 
@@ -113,6 +163,8 @@ class _EditorState extends State<_Editor> {
           'remove': true
         else ...{
           'name': _name.text.trim(),
+          'head': _head,
+          'foot': _foot,
           'seats': [for (final seat in _seats) seat ?? ''],
         },
       }),
@@ -137,7 +189,12 @@ class _EditorState extends State<_Editor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SheetHeader(title: widget.table == null ? 'Add table' : 'Edit table'),
+          SheetHeader(
+            title: widget.table == null ? 'Add table' : 'Edit table',
+            actionLabel: !_remove && _name.text.trim().isNotEmpty ? 'Save' : 'Close',
+            primary: !_remove && _name.text.trim().isNotEmpty,
+            onAction: !_remove && _name.text.trim().isNotEmpty ? _save : null,
+          ),
           LabeledField(
             label: 'Table name',
             child: TextField(
@@ -154,34 +211,43 @@ class _EditorState extends State<_Editor> {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('Seats', style: context.text.label(context.colors.ink)),
-              NumberStepper(
-                label: 'Seats',
-                value: _seats.length,
-                min: 2,
-                max: 16,
-                onChanged: (n) {
-                  if (n < _seats.length && !_seats.contains(null)) {
-                    showNote(context, 'Empty a seat first.');
-                    return;
-                  }
-                  setState(() {
-                    if (n < _seats.length) {
-                      _seats.removeAt(_seats.lastIndexOf(null));
-                    } else {
-                      _seats.add(null);
-                    }
-                  });
-                },
-              ),
+              Text('Side seats', style: context.text.label(context.colors.ink)),
+              NumberStepper(label: 'Side seats', value: sides, min: 2, max: 24, onChanged: _resize),
+            ],
+          ),
+          Slider(
+            value: sides.toDouble(),
+            min: 2,
+            max: 24,
+            divisions: 22,
+            label: '$sides side seats',
+            semanticFormatterCallback: (v) => '${v.round()} side seats',
+            onChanged: (v) => _resize(v.round()),
+          ),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              for (final top in [true, false])
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(top ? 'Head' : 'Foot', style: context.text.label(context.colors.ink)),
+                    Switch(value: top ? _head : _foot, onChanged: (v) => _end(top, v)),
+                  ],
+                ),
             ],
           ),
           const SizedBox(height: Sp.s),
           Text(
-            'Tap a seat to choose or swap. Everyone in this family can see the chart.',
+            '${_seats.length} seats total. Tap to choose or swap. Everyone in this family can see the chart.',
             style: context.text.meta(context.colors.ink2),
           ),
-          TableChart(den: den, seats: _seats, pick: _saving ? null : _pick),
+          AnimatedSize(
+            alignment: Alignment.topCenter,
+            duration: DenMotion.reduced(context) ? Duration.zero : DenMotion.uiSettle,
+            curve: DenMotion.uiCurve,
+            child: TableChart(den: den, seats: _seats, head: _head, foot: _foot, pick: _saving ? null : _pick),
+          ),
           Wrap(
             alignment: WrapAlignment.center,
             spacing: Sp.s,
@@ -255,15 +321,25 @@ class _ChooseSeatState extends State<_ChooseSeat> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SheetHeader(title: 'Seat ${widget.index + 1}'),
-          Wrap(
-            spacing: Sp.s,
-            runSpacing: Sp.s,
-            children: [
-              for (final m in den.members)
-                PersonPill(face: DenAvatar(m), name: m.name, selected: m.id == current, onTap: () => choose(m.id)),
-              for (final id in seats.whereType<String>().where((id) => id.startsWith('guest:')))
-                TagChip(label: seatName(den, id), selected: id == current, onTap: () => choose(id)),
-            ],
+          GroupCard(
+            child: Column(
+              children: ruled([
+                for (final id in [
+                  ...den.members.map((m) => m.id),
+                  ...seats.whereType<String>().where((id) => id.startsWith('guest:')),
+                ])
+                  NavRow(
+                    label: seatName(den, id),
+                    leading: den.member(id) != null ? DenAvatar(den.member(id)!) : const Icon(PhosphorIconsRegular.user),
+                    value: id == current
+                        ? 'Here'
+                        : seats.contains(id)
+                        ? '${current == null ? "Move from" : "Swap with"} ${seats.indexOf(id) + 1}'
+                        : null,
+                    onTap: () => choose(id),
+                  ),
+              ]),
+            ),
           ),
           const SizedBox(height: Sp.l),
           LabeledField(

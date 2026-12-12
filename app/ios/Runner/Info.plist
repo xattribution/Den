@@ -56,9 +56,9 @@
 		<string>fetch</string>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Den listens when you say what to add, and turns it into text on this phone.</string>
+	<string>Den listens when you choose to dictate or talk with the AI helper. Voice chat listens again after each reply until you stop or pause.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Den turns what you say into text on this phone to add events, chores and lists.</string>
+	<string>Den transcribes speech on this phone. When you ask the AI helper, it receives your words as text.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Den reads the photo or screenshot you choose to find events, chores and lists to add.</string>
 	<key>NSLocalNetworkUsageDescription</key>

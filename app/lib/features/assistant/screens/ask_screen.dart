@@ -1,17 +1,17 @@
 import 'dart:async';
 
-import 'package:den_capture/den_capture.dart' show ReaderException;
 import 'package:den_core/den_core.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../app/app_state.dart';
 import '../../../app/household.dart';
 import '../../../design/layout.dart';
+import '../../../design/sheet.dart';
 import '../../../design/motion.dart';
 import '../../../design/tokens.dart';
 import '../../../design/widgets.dart';
-import '../../../platform/capture/capture_sources.dart';
 import '../../add/add.dart' show Capture;
 import '../../shared_screens/shared_screens.dart' show speak;
 import '../state/ask_access.dart';
@@ -20,6 +20,7 @@ import '../state/ask_request.dart';
 import '../state/ask_session.dart';
 import '../state/helper_link.dart';
 import '../state/suggestions.dart';
+import '../state/voice_chat.dart';
 import '../widgets/ask_parts.dart';
 import '../widgets/ask_start.dart';
 import '../words/assistant_words.dart';
@@ -48,7 +49,7 @@ class AskScreen extends StatefulWidget {
   State<AskScreen> createState() => _AskScreenState();
 }
 
-class _AskScreenState extends State<AskScreen> {
+class _AskScreenState extends State<AskScreen> with WidgetsBindingObserver {
   AskSession? _session;
   late AskChats _chats;
   final _text = TextEditingController();
@@ -56,8 +57,23 @@ class _AskScreenState extends State<AskScreen> {
   final _scroll = ScrollController();
   Timer? _slow;
   bool _showAsking = false;
-  bool _listening = false;
-  CaptureSources? _listeningTo;
+  VoiceChat? _voice;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _stopVoice();
+  }
+
+  void _stopVoice() {
+    if (_voice?.phase == VoicePhase.thinking) session.stop();
+    _voice?.stop();
+  }
 
   /// The family Ask acts in, to name on a device in several: the one whose page this is.
   FamilyLog? _family(BuildContext context) {
@@ -65,6 +81,7 @@ class _AskScreenState extends State<AskScreen> {
     if (home == null || !home.several) return null;
     return home.of(DenScope.read(context).den) ?? home.active;
   }
+
   int _seen = 0;
 
   AskSession get session => _session!;
@@ -84,9 +101,7 @@ class _AskScreenState extends State<AskScreen> {
     if (send) {
       request.sent = true;
       // After the first frame, so the sheet is up before anything changes in it.
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => unawaited(session.ask(request.words, spoken: request.spoken)),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(session.ask(request.words, spoken: request.spoken)));
     }
     if (request?.focus ?? false) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -118,7 +133,8 @@ class _AskScreenState extends State<AskScreen> {
     _slow?.cancel();
     final s = _session;
     if (s != null) _letGo(s);
-    if (_listening) unawaited(_listeningTo?.stopListening());
+    WidgetsBinding.instance.removeObserver(this);
+    _voice?.dispose();
     _text.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -166,22 +182,59 @@ class _AskScreenState extends State<AskScreen> {
     await session.ask(words);
   }
 
-  /// A chip: a question is asked at once; a change goes in the field, its example word chosen
+  Future<void> _plan() async {
+    final current = session;
+    final app = DenScope.read(context);
+    final plans = {
+      'Caregiver handoff':
+          'Summarize the rest of today for a caregiver. Include upcoming events, missing rides, chores left and pending decisions. Skip empty sections.',
+      'Shopping trip':
+          'Group open shopping items by store. Keep quantities and notes. Flag possible duplicates and group items without a store last.',
+      if (app.den.family?.pointsEnabled == true)
+        'Reward check':
+            'Check pending requests and what each child can afford after reservations. Suggest a next chore toward their next level without comparing siblings.',
+      'Week ahead':
+          'Check the next seven days. Show overlaps, missing rides and unassigned chores by day. Suggest a fix for each.',
+    };
+    final words = await showDenSheet<String>(
+      context,
+      builder: (ctx) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SheetHeader(title: 'Planning guides'),
+            Text('Read only. Choose a guide to ask Den.', style: ctx.text.meta(ctx.colors.ink2)),
+            for (final plan in plans.entries) NavRow(label: plan.key, onTap: () => Navigator.pop(ctx, plan.value)),
+          ],
+        ),
+      ),
+    );
+    if (mounted && words != null && identical(current, _session) && app.den.actor?.isParent == true) {
+      await current.ask(words, readOnly: true);
+    }
+  }
+
+  /// A suggestion: a question is asked at once; a change goes in the field, its example word chosen
   /// so typing replaces it.
   void _pick(AskSuggestion s) {
     if (session.busy) return;
     if (s.send) {
-      unawaited(session.ask(s.words));
+      unawaited(session.ask(s.words, readOnly: true));
       return;
     }
     final (start, end) = s.pick ?? (s.words.length, s.words.length);
-    _text.value = TextEditingValue(text: s.words, selection: TextSelection(baseOffset: start, extentOffset: end));
+    _text.value = TextEditingValue(
+      text: s.words,
+      selection: TextSelection(baseOffset: start, extentOffset: end),
+    );
     _focus.requestFocus();
   }
 
   /// "New chat": the conversation is forgotten (a turn still running changes nothing more) and
   /// an empty one takes its place.
   void _newChat() {
+    _stopVoice();
     final old = session;
     _letGo(old);
     final fresh = _chats.startOver(old.link);
@@ -198,27 +251,97 @@ class _AskScreenState extends State<AskScreen> {
   }
 
   Future<void> _speak() async {
-    final sources = _listeningTo = Capture.of(context).sources;
-    if (_listening) {
-      await sources.stopListening();
-      return;
-    }
-    setState(() => _listening = true);
-    try {
-      final words = await sources.listen(
-        onWords: (w) {
-          if (mounted) _text.text = w;
-        },
-      );
-      if (words != null && words.trim().isNotEmpty && mounted) {
-        _text.clear();
-        await session.ask(words, spoken: true);
-      }
-    } on ReaderException catch (e) {
-      if (mounted) showNote(context, e.message);
-    } finally {
-      if (mounted) setState(() => _listening = false);
-    }
+    final currentSession = session;
+    final choice = await showDenSheet<bool>(
+      context,
+      builder: (ctx) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SheetHeader(title: 'Talk with Den'),
+            NavRow(
+              label: 'Voice chat',
+              detail: 'Hear answers out loud. Say “stop” to finish.',
+              icon: PhosphorIconsRegular.waveform,
+              onTap: () => Navigator.pop(ctx, true),
+            ),
+            NavRow(
+              label: 'Ask once',
+              detail: 'Speak one question and read the answer.',
+              icon: PhosphorIconsRegular.microphone,
+              onTap: () => Navigator.pop(ctx, false),
+            ),
+            const SizedBox(height: Sp.s),
+            Text(
+              'Your words go to the configured AI helper as text. Review changes before they happen.',
+              style: ctx.text.meta(ctx.colors.ink2),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null || !identical(currentSession, _session)) return;
+    if (session.busy || session.waiting != null || _voice?.active == true) return;
+    _focus.unfocus();
+    _voice?.dispose();
+    final app = DenScope.read(context);
+    final owner = app.den.actor?.id;
+    final family = app.den.familyId;
+    final current = session;
+    final route = ModalRoute.of(context);
+    final voice = VoiceChat(
+      sources: Capture.of(context).sources,
+      conversation: choice,
+      allowed: () =>
+          mounted &&
+          route?.isCurrent != false &&
+          identical(current, _session) &&
+          !current.closed &&
+          app.den.familyId == family &&
+          app.den.actor?.id == owner &&
+          helperOn(app, linked: current.link != null),
+      ask: (words) async {
+        final before = current.exchanges.length;
+        await current.ask(words, spoken: true);
+        return current.exchanges.length > before ? current.exchanges.last : null;
+      },
+      onProblem: (message) => showNote(context, message),
+    );
+    _voice = voice;
+    voice.addListener(() {
+      if (mounted) setState(() {});
+    });
+    unawaited(voice.start());
+  }
+
+  Widget _voiceBar(VoiceChat voice) {
+    final c = context.colors;
+    final caption = switch (voice.phase) {
+      VoicePhase.listening => voice.transcript.isEmpty ? 'Listening…' : voice.transcript,
+      VoicePhase.thinking => 'Thinking…',
+      VoicePhase.speaking => 'Speaking…',
+      VoicePhase.idle => 'Voice chat',
+    };
+    return Row(
+      children: [
+        Icon(voice.phase == VoicePhase.speaking ? PhosphorIconsRegular.speakerHigh : PhosphorIconsRegular.waveform, color: c.ink),
+        const SizedBox(width: Sp.s),
+        Expanded(
+          child: DenCrossfade(
+            child: Text(
+              caption,
+              key: ValueKey(voice.phase),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: context.text.body(c.ink),
+            ),
+          ),
+        ),
+        const SizedBox(width: Sp.s),
+        FilledButton(onPressed: _stopVoice, child: const Text('Stop')),
+      ],
+    );
   }
 
   Future<void> _readAloud(String words) async {
@@ -235,6 +358,12 @@ class _AskScreenState extends State<AskScreen> {
     final color = me == null ? c.ink : c.marker(me.marker);
     final sources = Capture.of(context).sources;
     final exchanges = session.exchanges;
+    final voice = _voice;
+    if (voice != null && voice.active && !voice.allowed()) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && identical(voice, _voice) && !voice.allowed()) _stopVoice();
+      });
+    }
     final entry = askEntry(app, linked: session.link != null);
     final gate = session.gate;
     // A parent can do something about a helper nobody set up.
@@ -255,7 +384,12 @@ class _AskScreenState extends State<AskScreen> {
           greeting: askGreeting(me?.name, kid: kid),
           help: askHelpWords(kid: kid, stars: app.den.family?.pointsEnabled ?? true),
           suggestions: askSuggestions(app),
-          onPick: _pick,
+          onPlan: me?.isParent == true && _voice?.active != true ? _plan : null,
+          onPick: _voice?.active == true
+              ? (_) {
+                  _stopVoice();
+                }
+              : _pick,
           kid: kid,
           gate: gate,
           onSetUp: gate?.kind == ProblemKind.refused ? setUp : null,
@@ -277,20 +411,21 @@ class _AskScreenState extends State<AskScreen> {
                 onNotNow: () => session.decide(approve: false),
                 onUndo: session.undo,
                 onRetry: () => session.retry(x),
-                onRead: kid ? _readAloud : null,
+                onRead: kid && _voice?.active != true ? _readAloud : null,
               ),
             ],
           ],
         );
     }
     if (entry == AskEntry.open) {
-      bar = gate == null
+      bar = _voice?.active == true
+          ? _voiceBar(_voice!)
+          : gate == null
           ? AskBar(
               controller: _text,
               focus: _focus,
               onAsk: _ask,
-              onSpeak: sources.canSpeak ? _speak : null,
-              listening: _listening,
+              onSpeak: sources.canSpeak && !session.busy && session.waiting == null ? _speak : null,
               busy: session.busy,
               kid: kid,
               hint: exchanges.isEmpty ? 'Ask anything' : 'Ask something else',
@@ -305,10 +440,7 @@ class _AskScreenState extends State<AskScreen> {
     final scroller = SingleChildScrollView(
       controller: _scroll,
       child: ReadableWidth(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(DenLayout.gutter, 0, DenLayout.gutter, Sp.l),
-          child: body,
-        ),
+        child: Padding(padding: const EdgeInsets.fromLTRB(DenLayout.gutter, 0, DenLayout.gutter, Sp.l), child: body),
       ),
     );
     return Column(
@@ -325,11 +457,7 @@ class _AskScreenState extends State<AskScreen> {
           ),
         ),
         if (widget.panel) Expanded(child: scroller) else Flexible(child: scroller),
-        if (bar != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(DenLayout.gutter, Sp.s, DenLayout.gutter, Sp.s),
-            child: bar,
-          ),
+        if (bar != null) Padding(padding: const EdgeInsets.fromLTRB(DenLayout.gutter, Sp.s, DenLayout.gutter, Sp.s), child: bar),
       ],
     );
   }
@@ -350,22 +478,19 @@ class _AskHeader extends StatelessWidget {
     final c = context.colors;
     final t = context.text;
     Widget pill(String label, VoidCallback onTap) => DenPressable(
-          onTap: onTap,
-          color: c.card,
-          semanticLabel: label,
-          child: ExcludeSemantics(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: Targets.adult),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Sp.l + 2),
-                child: Center(
-                  widthFactor: 1,
-                  child: Text(label, style: t.label(c.ink), maxLines: 1, softWrap: false),
-                ),
-              ),
-            ),
+      onTap: onTap,
+      color: c.card,
+      semanticLabel: label,
+      child: ExcludeSemantics(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: Targets.adult),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Sp.l + 2),
+            child: Center(widthFactor: 1, child: Text(label, style: t.label(c.ink), maxLines: 1, softWrap: false)),
           ),
-        );
+        ),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(DenLayout.headingInset, Sp.xs, 0, Sp.l),
       child: Wrap(
@@ -458,8 +583,7 @@ class _ExchangeView extends StatelessWidget {
           ),
         ],
       ),
-      if (x.answer.isNotEmpty)
-        Semantics(liveRegion: true, child: Text(x.answer, style: (kid ? t.rowTitle : t.body)(c.ink))),
+      if (x.answer.isNotEmpty) Semantics(liveRegion: true, child: Text(x.answer, style: (kid ? t.rowTitle : t.body)(c.ink))),
       if (x.answer.isNotEmpty && onRead != null) ReadAloudButton(onTap: () => onRead!(x.answer)),
       if (x.changes.isNotEmpty) ChangeRows(lines: x.changes, color: color, onUndo: onUndo, kid: kid),
       if (pending != null)
@@ -473,8 +597,7 @@ class _ExchangeView extends StatelessWidget {
           busy: busy,
           kid: kid,
         ),
-      if (pending == null && x.declined != null && x.answer.isEmpty && !x.working)
-        Text('Left as it is.', style: t.meta(c.ink2)),
+      if (pending == null && x.declined != null && x.answer.isEmpty && !x.working) Text('Left as it is.', style: t.meta(c.ink2)),
       if (x.problem != null) ProblemLine(problem: x.problem!, onRetry: onRetry, kid: kid),
     ];
     return Column(

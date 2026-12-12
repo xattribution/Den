@@ -40,6 +40,7 @@ class Wire {
       'timezone': f.timezone,
       'week_start': f.weekStart,
       'points_enabled': f.pointsEnabled,
+      'ladder_step': f.ladderStep,
       'colors': f.colors.name,
     };
   }

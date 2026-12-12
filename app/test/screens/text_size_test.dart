@@ -45,7 +45,7 @@ void main() {
       final state = await demoIn(tester);
       state.textSize = TextSize.largest;
       await shootAt(tester, 'today_phone_largest', state: state, location: '/today', text: _systemForMax, size: tallPhone);
-      expect(MediaQuery.textScalerOf(tester.element(find.text('Today').first)).scale(1), closeTo(2, 1e-9));
+      expect(MediaQuery.textScalerOf(tester.element(find.text('Up next'))).scale(1), closeTo(2, 1e-9));
     });
   });
 

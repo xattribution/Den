@@ -33,12 +33,16 @@ void main() {
     await den.adjustPoints(leo, 10, 'Helped a neighbor');
     await den.adjustPoints(leo, -2, 'Left the bike out');
     final summary = den.points();
+    expect(summary.achievement(maya, 3), (level: 2, progress: 0, left: 3));
+    expect(summary.achievement(leo, 3), (level: 1, progress: 0, left: 3));
+    expect(summary.achievement(maya, 0), isNull);
     expect(summary.totals[maya], 3);
     expect(summary.totals[leo], 8);
     expect(summary.recent.first.reason, 'Left the bike out');
     expect(summary.recent.first.source, PointsSource.adjustment);
     expect(summary.recent.map((l) => l.source), contains(PointsSource.chore));
     await den.setChoreDone(chore, '2026-10-01', false);
+    expect(den.points().achievement(maya, 3)?.level, 1);
     expect(den.points().totals[maya], 0);
   });
 

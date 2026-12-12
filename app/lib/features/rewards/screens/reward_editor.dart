@@ -124,6 +124,37 @@ class _RewardEditorScreenState extends State<RewardEditorScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (_isNew)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.lightbulb_outline),
+                      label: const Text('Reward ideas'),
+                      onPressed: () async {
+                        FocusScope.of(context).unfocus();
+                        const ideas = [
+                          ('Choose the bedtime story', 5, 'moon'),
+                          ('Pick a family game', 10, 'game'),
+                          ('Choose Friday dinner', 15, 'pizza'),
+                          ('Movie night with a parent', 20, 'film'),
+                          ('Plan a family outing', 40, 'ticket'),
+                        ];
+                        final i = await showChoiceSheet<int>(
+                          context,
+                          title: 'Reward ideas',
+                          value: -1,
+                          choices: [for (final (i, r) in ideas.indexed) Choice(i, r.$1, detail: '${r.$2} stars')],
+                        );
+                        if (i == null || !mounted) return;
+                        setState(() {
+                          _title.text = ideas[i].$1;
+                          _cost = ideas[i].$2;
+                          _icon = ideas[i].$3;
+                          _titleError = null;
+                        });
+                      },
+                    ),
+                  ),
                 const FieldLabel('Reward', top: Sp.s),
                 TextField(
                   controller: _title,
@@ -154,13 +185,15 @@ class _RewardEditorScreenState extends State<RewardEditorScreen> {
                     suffix: const Star(size: 18),
                   ),
                 ),
-                Wrap(
-                  spacing: Sp.s,
-                  children: [
-                    for (final n in const [5, 10, 20, 50])
-                      ChoiceTile.chip(label: '$n', selected: _cost == n, onTap: () => setState(() => _cost = n)),
-                  ],
+                Slider(
+                  min: 1,
+                  max: 100,
+                  divisions: 99,
+                  value: _cost.clamp(1, 100).toDouble(),
+                  label: '$_cost stars',
+                  onChanged: (v) => setState(() => _cost = v.round()),
                 ),
+                Text('1–100 stars · use + for higher costs', style: context.text.meta(c.ink2)),
                 const SizedBox(height: Sp.l),
                 SwitchRow(
                   label: 'A parent approves each request',
@@ -168,10 +201,7 @@ class _RewardEditorScreenState extends State<RewardEditorScreen> {
                   value: _needsApproval,
                   onChanged: (v) => setState(() => _needsApproval = v),
                 ),
-                if (!_isNew) ...[
-                  const SizedBox(height: Sp.xxl),
-                  DestructiveButton(label: 'Remove reward', onPressed: _remove),
-                ],
+                if (!_isNew) ...[const SizedBox(height: Sp.xxl), DestructiveButton(label: 'Remove reward', onPressed: _remove)],
               ],
             ),
           ),

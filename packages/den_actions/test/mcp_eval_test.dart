@@ -392,6 +392,10 @@ void main() {
     final points = await call('get_points', {});
     expect(points.text, matches(RegExp(r'(Maya|Leo) reached First to 25 stars \(\d+ stars\)')));
     expect((points.data['reached'] as List), isNotEmpty);
+    final maya = await call('get_points', {'person':'Maya'});
+    expect((maya.data['available'] as Map).length, 1);
+    expect((maya.data['achievements'] as Map).keys, (maya.data['totals'] as Map).keys);
+    expect(maya.text, contains('to next level'));
     final overview = await call('get_overview', {});
     expect(overview.text, contains('reached First to 25 stars ('));
     expect((overview.data['reached'] as List).cast<Map>().first['message'], contains('reached'));

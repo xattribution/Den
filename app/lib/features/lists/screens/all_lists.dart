@@ -13,6 +13,7 @@ import '../../../design/widgets.dart';
 import '../../../design/words.dart';
 import '../state/lists_model.dart';
 import '../widgets/list_content.dart';
+import '../widgets/list_switcher.dart';
 import '../words/list_words.dart';
 import 'lists_index.dart';
 
@@ -25,7 +26,7 @@ class ListsTab extends StatelessWidget {
       (Household.maybeOf(context)?.showingAll ?? false) ? const AllListsScreen() : const ListsIndex();
 }
 
-/// Lists in "All my families" (FAMILY-LINKS-PLAN §4.2): every family's lists as chips, pinned
+/// Lists in "All my families" (FAMILY-LINKS-PLAN §4.2): a picker for every family's lists, pinned
 /// first, each with its family's tag, and the chosen one below to add to and check off. The list
 /// is its family's own: what is checked or added is written by that family's actions, with its
 /// own receipts and Undo. The choice is in the URL: `/lists?log=<family>&list=<id>`.
@@ -59,21 +60,24 @@ class AllListsScreen extends StatelessWidget {
     const empty = EmptyState(message: 'No lists in any family yet.');
 
     Widget content((FamilyLog, ListState) e) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(left: DenLayout.headingInset, bottom: Sp.m),
-              child: Row(
-                children: [
-                  SourceTag(label: e.$1.name, color: e.$1.color, size: 20, semantics: false),
-                  const SizedBox(width: Sp.s),
-                  Flexible(child: Text('In ${e.$1.name}', style: context.text.meta(context.colors.ink2))),
-                ],
-              ),
-            ),
-            LogScope(log: e.$1, child: ListContent(key: ValueKey('${e.$1.id}/${e.$2.list.id}'), list: e.$2)),
-          ],
-        );
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: DenLayout.headingInset, bottom: Sp.m),
+          child: Row(
+            children: [
+              SourceTag(label: e.$1.name, color: e.$1.color, size: 20, semantics: false),
+              const SizedBox(width: Sp.s),
+              Flexible(child: Text('In ${e.$1.name}', style: context.text.meta(context.colors.ink2))),
+            ],
+          ),
+        ),
+        LogScope(
+          log: e.$1,
+          child: ListContent(key: ValueKey('${e.$1.id}/${e.$2.list.id}'), list: e.$2),
+        ),
+      ],
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -88,18 +92,16 @@ class AllListsScreen extends StatelessWidget {
                 child: PageHeader(title: 'Lists', overline: 'All my families', large: !compact),
               ),
               const SizedBox(height: Sp.m),
-              if (lists.isNotEmpty)
-                ChipRow(
-                  inset: side,
-                  children: [
-                    for (final e in lists)
-                      _SourcedChip(
-                        family: e.$1,
-                        label: e.$2.list.title,
-                        selected: identical(e, current),
-                        onTap: () => select(e),
-                      ),
-                  ],
+              if (current != null)
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: side),
+                  child: ListSwitcher(
+                    index: lists.indexOf(current),
+                    choices: [
+                      for (final (i, l) in lists.indexed) Choice(i, l.$2.list.title, detail: '${l.$1.name} · ${l.$2.open} left'),
+                    ],
+                    select: (i) => select(lists[i]),
+                  ),
                 ),
               const SizedBox(height: 20),
               Padding(
@@ -157,45 +159,6 @@ class AllListsScreen extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-/// A list as a chip with its family's tag: ink when chosen.
-class _SourcedChip extends StatelessWidget {
-  const _SourcedChip({required this.family, required this.label, required this.selected, required this.onTap});
-
-  final FamilyLog family;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final fg = selected ? c.onPrimary : c.ink;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: DenPressable(
-        onTap: onTap,
-        selected: selected,
-        color: selected ? c.primary : c.card,
-        semanticLabel: '${tidy(label)}, ${family.name}',
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 40),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(Sp.s, 0, Sp.l, 0),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SourceTag(label: family.name, color: family.color, size: 20, semantics: false),
-                const SizedBox(width: Sp.s),
-                Flexible(child: Text(tidy(label), style: context.text.meta(fg).bold)),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

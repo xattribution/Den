@@ -4,14 +4,14 @@ import '../../../app/family_reads.dart';
 import '../../lists/lists.dart' show groceriesList;
 import '../../today/today.dart' show showsTomorrow;
 
-/// Something to ask, offered as a chip on an empty conversation.
+/// Something to ask, offered as a row on an empty conversation.
 class AskSuggestion {
   const AskSuggestion(this.words, {this.send = true, this.pick});
 
   final String words;
 
   /// A question, asked at once. A change ("Add milk to Costco") goes in the field instead, with
-  /// [pick] chosen so typing replaces it: a chip never changes anything by itself.
+  /// [pick] chosen so typing replaces it: a suggestion never changes anything by itself.
   final bool send;
 
   /// The part of [words] chosen in the field ("milk"), as start and end.

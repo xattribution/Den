@@ -79,6 +79,34 @@ String _personArg(Map<String, String> args) {
 /// Den's prompts.
 final List<McpPrompt> denPrompts = [
   McpPrompt(
+    name: 'reward_coach',
+    title: 'Find a next reward',
+    description: 'Check spendable stars and suggest one achievable next step.',
+    arguments: const [McpPromptArgument('person', 'Whose progress to check.', required: true)],
+    needs: const {'get_points', 'list_chores'},
+    build: (a) => 'Use get_points${_personOnly(a)}. If stars are off, stop there. Otherwise give one '
+        'affordable reward using available stars after reservations. Explain any approval needed. '
+        'If levels are shown, distinguish progress from spending and use list_chores to suggest one '
+        'unfinished task for this person. Avoid comparisons with siblings. Make no changes.',
+  ),
+  McpPrompt(
+    name: 'shop_by_store',
+    title: 'Plan a store run',
+    description: 'Group the open shopping items by store.',
+    needs: const {'get_lists'},
+    build: (_) => 'Use get_lists with include_checked false. Group shopping items by store, keeping quantities '
+        'and notes. Put unassigned items last. Flag possible duplicates without combining or editing them.',
+  ),
+  McpPrompt(
+    name: 'family_handoff',
+    title: 'Hand off the day',
+    description: 'What another caregiver needs for the rest of today.',
+    needs: const {'get_overview', 'get_lists', 'get_points'},
+    build: (_) => 'Use get_overview, get_lists with include_checked false and get_points. Summarize upcoming '
+        'events, missing rides, unfinished chores, urgent shopping and pending parent decisions in time order. '
+        'Skip empty sections. Do not send or change anything.',
+  ),
+  McpPrompt(
     name: 'whats_today',
     title: 'What\'s on today',
     description: 'A short summary of today: events, chores and anything that needs someone.',

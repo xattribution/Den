@@ -239,7 +239,7 @@ void main() {
   test('prompts are offered when their tools are, and filled with what the person gives', () async {
     final writer = await f.token(scopes: {Scope.read, Scope.lists}, label: 'Prompts');
     final names = (result(await modern(writer, 'prompts/list'))['prompts'] as List).map((p) => (p as Map)['name']);
-    expect(names, containsAll(['whats_today', 'plan_week', 'shopping_list', 'chores_left']));
+    expect(names, containsAll(['reward_coach', 'family_handoff', 'shop_by_store', 'whats_today', 'plan_week', 'shopping_list', 'chores_left']));
     final reader = await f.token(scopes: {Scope.read}, label: 'Prompts, read only');
     final readerNames = (result(await modern(reader, 'prompts/list'))['prompts'] as List).map((p) => (p as Map)['name']);
     expect(readerNames, contains('plan_week'));

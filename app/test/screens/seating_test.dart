@@ -33,6 +33,7 @@ void main() {
     await tester.pumpAndSettle();
     await tap(find.text('Fill with family'));
     final people = state.den.members;
+    await matchShot('seating_editor_phone');
     await tap(find.byKey(const ValueKey('seat-0')));
     await tap(find.text(people[1].name));
     await tap(find.byKey(const ValueKey('seat-2')));
@@ -46,18 +47,33 @@ void main() {
     expect(find.byType(TableChart), findsOneWidget);
     await matchShot('seating_phone');
     await tap(find.text('Edit'));
+    await tap(find.byType(Switch).first);
+    await tap(find.byType(Switch).last);
+    tester.widget<Slider>(find.byType(Slider)).onChanged!(8);
+    await tester.pumpAndSettle();
+    await save();
+    final extended = state.den.family!.tables.single;
+    expect(extended.head && extended.foot, isTrue);
+    expect(extended.seats, hasLength(10));
+    expect(extended.seats[1], people[1].id);
+    expect(extended.seats.whereType<String>(), saved.seats.whereType<String>());
+    await matchShot('seating_extended_phone');
+    await tap(find.text('Edit'));
     await tap(find.text('Rotate'));
     await save();
-    expect(state.den.family!.tables.single.seats.last, people[1].id);
+    expect(state.den.family!.tables.single.seats.first, people[1].id);
   });
 
   testWidgets('Long labels at 200 percent, sixteen seats and read-only child', (tester) async {
-    final state = await littleKidTablet(tester, prepare: (phone) async {
-      await phone.saveSeatingTable(
-        name: 'Everyone at the kitchen table',
-        seats: ['guest:A guest with a very long name', ...List<String?>.filled(15, null)],
-      );
-    });
+    final state = await littleKidTablet(
+      tester,
+      prepare: (phone) async {
+        await phone.saveSeatingTable(
+          name: 'Everyone at the kitchen table',
+          seats: ['guest:A guest with a very long name', ...List<String?>.filled(15, null)],
+        );
+      },
+    );
     withTextScale(tester, 2);
     await pumpScreen(tester, const SeatingScreen(), state: state, size: const Size(320, 680), night: true);
     expect(find.text('Edit'), findsNothing);

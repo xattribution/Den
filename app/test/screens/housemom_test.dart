@@ -159,40 +159,37 @@ void main() {
       expect(taps.count, 2);
     });
 
-    testWidgets('set up the kitchen screen: 3 taps to Add a screen, no Advanced', (tester) async {
+    testWidgets('set up the kitchen screen: 2 taps to Add a screen, no Advanced', (tester) async {
       final state = await _family(tester);
       await _app(tester, state);
       final taps = _Taps(tester);
-      await taps.on(find.byType(PersonButton));
       await taps.on(find.text('Settings'));
       await taps.on(find.text('Kitchen screen'));
       expect(find.text('Add a screen'), findsOneWidget);
-      expect(taps.count, 3);
+      expect(taps.count, 2);
     });
 
-    testWidgets('larger text: 4 taps, nothing to scroll past', (tester) async {
+    testWidgets('larger text: 3 taps, nothing to scroll past', (tester) async {
       final state = await _family(tester);
       await _app(tester, state);
       final taps = _Taps(tester);
-      await taps.on(find.byType(PersonButton));
       await taps.on(find.text('Settings'));
       expect(tester.getBottomLeft(find.text('Text size')).dy, lessThan(phone.height - 80), reason: 'on the first screen of Settings');
       await taps.on(find.text('Text size'));
       await taps.on(find.text('Larger'));
       expect(state.textSize, TextSize.larger);
-      expect(taps.count, 4);
+      expect(taps.count, 3);
     });
 
-    testWidgets('Night: 4 taps, with the preview where the choice is', (tester) async {
+    testWidgets('Night: 3 taps, with the preview where the choice is', (tester) async {
       final state = await _family(tester);
       await _app(tester, state);
       final taps = _Taps(tester);
-      await taps.on(find.byType(PersonButton));
       await taps.on(find.text('Settings'));
       await taps.on(find.text('Appearance'));
       await taps.on(find.text('Night'));
       expect(state.theme, ThemeChoice.night);
-      expect(taps.count, 4);
+      expect(taps.count, 3);
     });
 
     testWidgets("Settings fits one iPhone screen: About's facts and the calendar's look are a tap away", (tester) async {

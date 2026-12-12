@@ -173,12 +173,17 @@ GoalStanding goalStanding(Goal goal, List<PointsLine> lines, PointsInput input) 
 PointsSummary pointsSummary(PointsInput input) {
   final lines = pointsLines(input);
   final totals = {for (final m in input.members) m.id: 0};
+  final earned = <String, int>{};
   for (final line in lines) {
+    if (line.source == PointsSource.chore || line.source == PointsSource.step) {
+      earned[line.member] = (earned[line.member] ?? 0) + line.delta;
+    }
     if (totals.containsKey(line.member)) totals[line.member] = totals[line.member]! + line.delta;
   }
   final goals = input.goals.sortedBy((g) => g.title).map((g) => goalStanding(g, lines, input)).toList();
   return PointsSummary(
     totals: totals,
+    earned: earned,
     goals: goals,
     recent: lines.reversed.take(100).toList(),
     rewards: input.rewards.where((r) => r.active).sortedBy<num>((r) => r.cost).toList(),

@@ -9,9 +9,9 @@ import '../words/assistant_words.dart';
 import 'ask_parts.dart';
 
 /// An empty conversation: "Hi Alex. What can I help with?", what can be asked, and three or four
-/// things to ask now as chips ([askSuggestions]). While the helper can't answer this person
+/// things to ask now as rows ([askSuggestions]). While the helper can't answer this person
 /// ([gate]: a kid's questions for the day, the month's budget, nobody chose who runs it), its
-/// plain words stand where the chips were, and for a parent the way to Settings ([onSetUp]).
+/// plain words stand where the rows were, and for a parent the way to Settings ([onSetUp]).
 class AskWelcome extends StatelessWidget {
   const AskWelcome({
     super.key,
@@ -22,6 +22,7 @@ class AskWelcome extends StatelessWidget {
     this.kid = false,
     this.gate,
     this.onSetUp,
+    this.onPlan,
   });
 
   final String greeting;
@@ -31,6 +32,7 @@ class AskWelcome extends StatelessWidget {
   final bool kid;
   final HelperProblem? gate;
   final VoidCallback? onSetUp;
+  final VoidCallback? onPlan;
 
   @override
   Widget build(BuildContext context) {
@@ -38,11 +40,19 @@ class AskWelcome extends StatelessWidget {
     final t = context.text;
     final gate = this.gate;
     final below = gate == null
-        ? Wrap(
+        ? Column(
             key: const ValueKey('suggestions'),
-            spacing: Sp.s,
-            runSpacing: Sp.s,
-            children: [for (final s in suggestions) AskChip(suggestion: s, onTap: () => onPick(s), kid: kid)],
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: Sp.xs,
+            children: [
+              for (final s in suggestions) AskSuggestionRow(suggestion: s, onTap: () => onPick(s), kid: kid),
+              if (onPlan != null)
+                TextButton.icon(
+                  onPressed: onPlan,
+                  icon: const Icon(Icons.menu_book_outlined),
+                  label: const Text('Planning guides'),
+                ),
+            ],
           )
         : Column(
             key: ValueKey(gate.message),
@@ -61,7 +71,7 @@ class AskWelcome extends StatelessWidget {
           const SizedBox(height: Sp.xs),
           Text(tidy(help), style: t.body(c.ink2)),
           const SizedBox(height: Sp.l),
-          // A limit the hub reports as Ask opens takes the chips' place without a jump.
+          // A limit the hub reports as Ask opens takes the rows' place without a jump.
           DenCrossfade(child: below),
         ],
       ),
@@ -69,10 +79,10 @@ class AskWelcome extends StatelessWidget {
   }
 }
 
-/// Something to ask, as a pill on the card color: the words in ink, 44 tall (72 for a kid). A
+/// Something to ask, as a row on the card color: the words in ink, 44 tall (72 for a kid). A
 /// question is asked at once; a change goes in the field to finish ([AskSuggestion.send]).
-class AskChip extends StatelessWidget {
-  const AskChip({super.key, required this.suggestion, required this.onTap, this.kid = false});
+class AskSuggestionRow extends StatelessWidget {
+  const AskSuggestionRow({super.key, required this.suggestion, required this.onTap, this.kid = false});
 
   final AskSuggestion suggestion;
   final VoidCallback onTap;
@@ -85,6 +95,7 @@ class AskChip extends StatelessWidget {
     return DenPressable(
       onTap: onTap,
       color: c.card,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       // A screen reader says which ones ask at once and which only start the words.
       semanticLabel: suggestion.send ? 'Ask: ${suggestion.words}' : 'Start a message: ${suggestion.words}',
       child: ExcludeSemantics(
@@ -92,7 +103,13 @@ class AskChip extends StatelessWidget {
           constraints: BoxConstraints(minHeight: buttonHeight(kid: kid)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: Sp.l, vertical: Sp.s),
-            child: Text(suggestion.words, style: (kid ? t.rowTitle : t.control)(c.ink)),
+            child: Row(
+              children: [
+                Expanded(child: Text(suggestion.words, style: (kid ? t.rowTitle : t.control)(c.ink))),
+                const SizedBox(width: Sp.s),
+                Icon(suggestion.send ? Icons.arrow_forward_rounded : Icons.edit_outlined, color: c.ink2, size: 20),
+              ],
+            ),
           ),
         ),
       ),
@@ -122,7 +139,10 @@ class AskSetUp extends StatelessWidget {
           const SizedBox(height: Sp.l),
           Text(tidy(reason), style: t.body(c.ink2)),
           const SizedBox(height: Sp.l),
-          Align(alignment: AlignmentDirectional.centerStart, child: SetUpButton(onTap: onSetUp)),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SetUpButton(onTap: onSetUp),
+          ),
         ],
       ),
     );
@@ -137,8 +157,8 @@ class SetUpButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FilledButton(
-        onPressed: onTap,
-        style: FilledButton.styleFrom(minimumSize: const Size(0, Targets.adult)),
-        child: const Text(askSetUpAction, maxLines: 1, softWrap: false),
-      );
+    onPressed: onTap,
+    style: FilledButton.styleFrom(minimumSize: const Size(0, Targets.adult)),
+    child: const Text(askSetUpAction, maxLines: 1, softWrap: false),
+  );
 }

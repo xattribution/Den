@@ -320,7 +320,9 @@ abstract class RecordView {
 /// The revision is the stamp of this table alone, independent of other family changes.
 @immutable
 class SeatingTable {
-  const SeatingTable._(this.id, this.name, this.seats, this.revision);
+  const SeatingTable._(this.id, this.name, this.seats, this.revision, this.head, this.foot);
+  final bool head;
+  final bool foot;
 
   final String id;
   final String name;
@@ -346,6 +348,7 @@ class Family extends RecordView {
         value['name'] as String,
         List<String?>.unmodifiable(value['seats'] as List),
         rec.fieldTimes['tables.${entry.key}']!.toString(),
+        value['head'] == true, value['foot'] == true,
       ));
     }
     return result..sort((a, b) {
@@ -355,6 +358,8 @@ class Family extends RecordView {
   }
 
   bool get captureNeedsReview => rec.str('capture', 'direct') == 'review';
+  /// Achievement thresholds are independent of the spendable balance.
+  int get ladderStep => rec.integer('ladderStep', 10);
   bool get pointsEnabled => rec.flag('pointsEnabled', true);
 
   /// The shades of people's colors everyone in the family sees; [ColorPack.bright] until a

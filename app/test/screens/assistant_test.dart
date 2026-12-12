@@ -70,23 +70,23 @@ class ProxyLink implements HelperLink {
 
   @override
   Future<ChatModel> model(HelperStatus status) async => chatModelFor(
-        status.provider!,
-        model: status.model,
-        endpoint: ModelEndpoint.hub(
-          Uri.parse('http://hub.test/api/v1/assistant/model'),
-          sign: (method, url, body) async => {'x-den-device': 'test-device'},
-        ),
-        client: MockClient((request) async {
-          requests.add(request);
-          return http.Response(
-            jsonEncode({
-              'error': {'code': code, 'message': message},
-            }),
-            statusCode,
-            headers: {'content-type': 'application/json'},
-          );
+    status.provider!,
+    model: status.model,
+    endpoint: ModelEndpoint.hub(
+      Uri.parse('http://hub.test/api/v1/assistant/model'),
+      sign: (method, url, body) async => {'x-den-device': 'test-device'},
+    ),
+    client: MockClient((request) async {
+      requests.add(request);
+      return http.Response(
+        jsonEncode({
+          'error': {'code': code, 'message': message},
         }),
+        statusCode,
+        headers: {'content-type': 'application/json'},
       );
+    }),
+  );
 }
 
 /// Turns the AI helper on for the family (parents), and for [members].
@@ -96,27 +96,31 @@ Future<void> helperOnFor(WidgetTester tester, Den den, {Set<String> members = co
 /// Maya's own phone (a teen), in a family where the helper is on for parents and, when
 /// [allowed], for her; with [on] false it is off for the whole family.
 Future<AppState> kidPhone(WidgetTester tester, {required bool allowed, bool on = true}) => real(tester, () async {
-      final parent = await createDemoFamily(now: demoNow);
-      final maya = parent.members.firstWhere((m) => m.name == 'Maya');
-      await parent.updateFamily({
-        'assistant': AssistantPolicy(enabled: on, members: allowed ? {maya.id} : const {}).toJson(),
-      });
-      final own = await Den.open(storage: MemoryStorage(), keys: await DeviceKeys.generate(), now: () => demoNow.millisecondsSinceEpoch);
-      await own.requestJoin(
-        familyId: parent.familyId!,
-        founderPubkey: parent.founderPubkey!,
-        deviceName: "Maya's phone",
-        kind: DeviceKind.phone,
-        memberId: maya.id,
-      );
-      await parent.ingest(own.changesSince(parent.versionVector));
-      await parent.approveDevice(own.deviceId, member: maya.id);
-      await own.ingest(
-        parent.changesSince(own.versionVector, spaces: parent.spacesForDevice(own.deviceId)),
-        through: parent.completeVector,
-      );
-      return AppState(own);
-    });
+  final parent = await createDemoFamily(now: demoNow);
+  final maya = parent.members.firstWhere((m) => m.name == 'Maya');
+  await parent.updateFamily({
+    'assistant': AssistantPolicy(enabled: on, members: allowed ? {maya.id} : const {}).toJson(),
+  });
+  final own = await Den.open(
+    storage: MemoryStorage(),
+    keys: await DeviceKeys.generate(),
+    now: () => demoNow.millisecondsSinceEpoch,
+  );
+  await own.requestJoin(
+    familyId: parent.familyId!,
+    founderPubkey: parent.founderPubkey!,
+    deviceName: "Maya's phone",
+    kind: DeviceKind.phone,
+    memberId: maya.id,
+  );
+  await parent.ingest(own.changesSince(parent.versionVector));
+  await parent.approveDevice(own.deviceId, member: maya.id);
+  await own.ingest(
+    parent.changesSince(own.versionVector, spaces: parent.spacesForDevice(own.deviceId)),
+    through: parent.completeVector,
+  );
+  return AppState(own);
+});
 
 /// The session Ask is showing: a test's own, or the one the device keeps.
 AskSession? shownSession(WidgetTester tester) {
@@ -180,25 +184,29 @@ Future<void> askFromAdd(WidgetTester tester, String words) async {
 
 /// The dentist moved to Tuesday at 4 and lemons on the groceries, in one request.
 ScriptedChatModel twoChanges() => ScriptedChatModel([
-      ScriptedChatModel.calls([
-        ScriptedChatModel.toolCall('c1', 'update_event', {'event': 'Dentist', 'start': '2026-10-20T16:00', 'end': '2026-10-20T17:00'}),
-        ScriptedChatModel.toolCall('c2', 'add_items', {
-          'list': 'Groceries',
-          'items': [
-            {'text': 'Lemons'},
-          ],
-        }),
-      ]),
-      ScriptedChatModel.text('I moved the dentist to Tuesday at 4:00 PM and put lemons on the groceries.'),
-    ]);
+  ScriptedChatModel.calls([
+    ScriptedChatModel.toolCall('c1', 'update_event', {
+      'event': 'Dentist',
+      'start': '2026-10-20T16:00',
+      'end': '2026-10-20T17:00',
+    }),
+    ScriptedChatModel.toolCall('c2', 'add_items', {
+      'list': 'Groceries',
+      'items': [
+        {'text': 'Lemons'},
+      ],
+    }),
+  ]),
+  ScriptedChatModel.text('I moved the dentist to Tuesday at 4:00 PM and put lemons on the groceries.'),
+]);
 
 /// Taking Feed the cat off the chores, which waits for a tap.
 ScriptedChatModel removeCat({required String after}) => ScriptedChatModel([
-      ScriptedChatModel.calls([
-        ScriptedChatModel.toolCall('d1', 'delete_chore', {'chore': 'Feed the cat'}),
-      ], text: 'I can remove that chore.'),
-      ScriptedChatModel.text(after),
-    ]);
+  ScriptedChatModel.calls([
+    ScriptedChatModel.toolCall('d1', 'delete_chore', {'chore': 'Feed the cat'}),
+  ], text: 'I can remove that chore.'),
+  ScriptedChatModel.text(after),
+]);
 
 /// [inner], calling [onCall] with each request's number before it answers.
 class _Hook extends ChatModel {
@@ -253,13 +261,13 @@ void main() {
 
     test('limits and outages are said plainly', () {
       HelperProblem p(int status, String code) => problemFor(
-            ModelException('x', status: status, code: code),
-            fallback: 'x',
-            speaker: 'Claude',
-            name: 'Maya',
-            dailyLimit: 20,
-            month: '2026-10',
-          );
+        ModelException('x', status: status, code: code),
+        fallback: 'x',
+        speaker: 'Claude',
+        name: 'Maya',
+        dailyLimit: 20,
+        month: '2026-10',
+      );
       expect(p(429, 'daily_limit').message, "That's 20 questions today. Ask a parent for more.");
       expect(p(429, 'daily_limit').kind, ProblemKind.limit);
       expect(p(402, 'budget_spent').message, "The family's AI budget is used up for October.");
@@ -276,10 +284,16 @@ void main() {
       final link = FakeLink(ScriptedChatModel(const []));
       Assistant.links = (_) => link;
       expect(state.den.family!.assistant.enabled, isFalse);
-      await shootAt(tester, 'assistant_off_add_phone', state: state, location: '/today', act: () async {
-        await openAdd(tester);
-        await typeInSheet(tester, "What's on Friday?");
-      });
+      await shootAt(
+        tester,
+        'assistant_off_add_phone',
+        state: state,
+        location: '/today',
+        act: () async {
+          await openAdd(tester);
+          await typeInSheet(tester, "What's on Friday?");
+        },
+      );
       expect(find.text('Type or say anything'), findsOneWidget);
       expect(find.text('Add or ask anything'), findsNothing);
       expect(find.text('Ask'), findsNothing);
@@ -310,10 +324,18 @@ void main() {
       Assistant.links = (_) => link;
       expect(state.den.actor!.name, 'Maya');
       expect(helperOn(state, linked: true), isFalse);
-      await shootAt(tester, 'assistant_kid_not_allowed_phone', state: state, location: '/today', act: () async {
-        await openAdd(tester);
-        if (find.descendant(of: find.byType(AddSheet), matching: find.byType(TextField)).evaluate().isNotEmpty) await typeInSheet(tester, 'What are my chores today?');
-      });
+      await shootAt(
+        tester,
+        'assistant_kid_not_allowed_phone',
+        state: state,
+        location: '/today',
+        act: () async {
+          await openAdd(tester);
+          if (find.descendant(of: find.byType(AddSheet), matching: find.byType(TextField)).evaluate().isNotEmpty) {
+            await typeInSheet(tester, 'What are my chores today?');
+          }
+        },
+      );
       expect(find.text('Ask anything'), findsNothing);
       expect(find.text('Add or ask anything'), findsNothing);
       expect(find.text('Ask'), findsNothing);
@@ -324,36 +346,97 @@ void main() {
     testWidgets('a kid it is on for: big buttons, read-aloud, kid words and fewer tools', (tester) async {
       final state = await kidPhone(tester, allowed: true);
       final chat = ScriptedChatModel([
-        ScriptedChatModel.calls([ScriptedChatModel.toolCall('k1', 'complete_chore', {'chore': 'Make bed'})]),
+        ScriptedChatModel.calls([
+          ScriptedChatModel.toolCall('k1', 'complete_chore', {'chore': 'Make bed'}),
+        ]),
         ScriptedChatModel.text('I checked off Make bed. You still have Take out the trash tonight.'),
       ]);
-      Assistant.links = (_) => FakeLink(chat, answer: const HelperStatus(
-        provider: ModelProvider.anthropic,
-        speaker: 'Claude',
-        models: ['claude-haiku-5-5'],
-        allowed: true,
-        usedToday: 3,
-        dailyLimit: 20,
-        month: '2026-10',
-      ));
+      Assistant.links = (_) => FakeLink(
+        chat,
+        answer: const HelperStatus(
+          provider: ModelProvider.anthropic,
+          speaker: 'Claude',
+          models: ['claude-haiku-5-5'],
+          allowed: true,
+          usedToday: 3,
+          dailyLimit: 20,
+          month: '2026-10',
+        ),
+      );
       expect(helperOn(state, linked: true), isTrue);
-      await shootAt(tester, 'assistant_kid_phone', state: state, location: '/today', size: tallPhone, act: () async {
-        await askFromAdd(tester, 'I made my bed, can you check it off?');
-      });
+      await shootAt(
+        tester,
+        'assistant_kid_phone',
+        state: state,
+        location: '/today',
+        size: tallPhone,
+        act: () async {
+          await askFromAdd(tester, 'I made my bed, can you check it off?');
+        },
+      );
       expect(find.text('Read it to me'), findsOneWidget);
       expect(findWords('Checked off Make bed'), findsOneWidget);
       expect(tester.getSize(find.widgetWithText(OutlinedButton, 'Undo')).height, greaterThanOrEqualTo(72));
       final request = chat.requests.first;
       expect(request.system.first.text, kidStaticPrompt, reason: 'kid-level words from the packer');
       final parent = state.den.members.firstWhere((m) => m.isParent);
-      final parentTools = assistantTools(standardRunner(), ActionContext(state.den, member: parent.id, surface: Surface.assistant));
+      final parentTools = assistantTools(
+        standardRunner(),
+        ActionContext(state.den, member: parent.id, surface: Surface.assistant),
+      );
       expect(request.tools.length, lessThan(parentTools.length), reason: 'only what Maya may do');
       expect(request.tools.map((t) => t.name), isNot(contains('adjust_points')));
     });
   });
 
   group('Answers', () {
-    testWidgets('a two-step request writes through actions, shows each change with Undo, and "undo that" takes the last back', (tester) async {
+    testWidgets('planning guides block an unexpected write from the model', (tester) async {
+      final state = await demoIn(tester);
+      await helperOnFor(tester, state.den);
+      final chat = ScriptedChatModel([
+        ScriptedChatModel.calls([
+          ScriptedChatModel.toolCall('a', 'add_items', {
+            'list': 'Groceries',
+            'items': [
+              {'text': 'Lemons'},
+            ],
+          }),
+        ]),
+        ScriptedChatModel.text('Added lemons.'),
+      ]);
+      final session = AskSession(app: state, link: FakeLink(chat));
+      addTearDown(session.dispose);
+      await tester.runAsync(() => session.ask('Plan a trip', readOnly: true));
+      expect(hasLemons(state.den), isFalse);
+      expect(session.waiting, isNull);
+      expect(session.exchanges.single.changes, isEmpty);
+    });
+
+    testWidgets('voice previews even a low risk change until tapped', (tester) async {
+      final state = await demoIn(tester);
+      await helperOnFor(tester, state.den);
+      final chat = ScriptedChatModel([
+        ScriptedChatModel.calls([
+          ScriptedChatModel.toolCall('a', 'add_items', {
+            'list': 'Groceries',
+            'items': [
+              {'text': 'Lemons'},
+            ],
+          }),
+        ]),
+        ScriptedChatModel.text('Added lemons.'),
+      ]);
+      final session = AskSession(app: state, link: FakeLink(chat));
+      addTearDown(session.dispose);
+      await tester.runAsync(() => session.ask('Add lemons', spoken: true));
+      expect(hasLemons(state.den), isFalse);
+      expect(session.waiting, isNotNull);
+      await tester.runAsync(() => session.decide(approve: true));
+      expect(hasLemons(state.den), isTrue);
+    });
+    testWidgets('a two-step request writes through actions, shows each change with Undo, and "undo that" takes the last back', (
+      tester,
+    ) async {
       final state = await demoIn(tester);
       await helperOnFor(tester, state.den);
       final chat = twoChanges();
@@ -361,9 +444,15 @@ void main() {
       final before = dentist(state.den).start;
       expect(hasLemons(state.den), isFalse);
 
-      await shootAt(tester, 'assistant_answer_phone', state: state, location: '/today', act: () async {
-        await askFromAdd(tester, 'Move the dentist to Tuesday at 4 and add lemons');
-      });
+      await shootAt(
+        tester,
+        'assistant_answer_phone',
+        state: state,
+        location: '/today',
+        act: () async {
+          await askFromAdd(tester, 'Move the dentist to Tuesday at 4 and add lemons');
+        },
+      );
       expect(find.text('Ask'), findsWidgets);
       expect(find.text('I moved the dentist to Tuesday at 4:00 PM and put lemons on the groceries.'), findsOneWidget);
       expect(findWords('Moved Dentist to 4:00 PM Tue'), findsOneWidget);
@@ -402,7 +491,11 @@ void main() {
       final state = await demoIn(tester);
       await helperOnFor(tester, state.den);
       final chat = removeCat(after: 'OK, I left Feed the cat as it is.');
-      chat.add(ScriptedChatModel.calls([ScriptedChatModel.toolCall('d2', 'delete_chore', {'chore': 'Feed the cat'})]));
+      chat.add(
+        ScriptedChatModel.calls([
+          ScriptedChatModel.toolCall('d2', 'delete_chore', {'chore': 'Feed the cat'}),
+        ]),
+      );
       chat.add(ScriptedChatModel.text('Done. Feed the cat is off the chores.'));
       final session = AskSession(app: state, link: FakeLink(chat));
       addTearDown(session.dispose);
@@ -469,9 +562,12 @@ void main() {
       final state = await demoIn(tester);
       await helperOnFor(tester, state.den);
       late AskSession session;
-      final chat = _Hook(twoChanges(), onCall: (n) {
-        if (n == 1) session.close();
-      });
+      final chat = _Hook(
+        twoChanges(),
+        onCall: (n) {
+          if (n == 1) session.close();
+        },
+      );
       session = AskSession(app: state, link: FakeLink(chat));
       addTearDown(session.dispose);
       await tester.runAsync(() => session.ask('Move the dentist to Tuesday at 4 and add lemons'));
@@ -485,16 +581,23 @@ void main() {
       final state = await demoIn(tester);
       await helperOnFor(tester, state.den);
       Assistant.links = (_) => FakeLink(twoChanges());
-      await shootAt(tester, 'assistant_tablet_turned', state: state, location: '/today', size: tablet, act: () async {
-        await askFromAdd(tester, 'Move the dentist to Tuesday at 4 and add lemons');
-        final before = shownSession(tester);
-        expect(find.byType(AskScreen), findsOneWidget);
-        tester.view.physicalSize = const Size(834, 1194);
-        await tester.pumpAndSettle();
-        expect(shownSession(tester), same(before));
-        expect(before!.closed, isFalse);
-        expect(findWords('Added Lemons to Groceries'), findsOneWidget);
-      });
+      await shootAt(
+        tester,
+        'assistant_tablet_turned',
+        state: state,
+        location: '/today',
+        size: tablet,
+        act: () async {
+          await askFromAdd(tester, 'Move the dentist to Tuesday at 4 and add lemons');
+          final before = shownSession(tester);
+          expect(find.byType(AskScreen), findsOneWidget);
+          tester.view.physicalSize = const Size(834, 1194);
+          await tester.pumpAndSettle();
+          expect(shownSession(tester), same(before));
+          expect(before!.closed, isFalse);
+          expect(findWords('Added Lemons to Groceries'), findsOneWidget);
+        },
+      );
     });
   });
 
@@ -556,7 +659,17 @@ void main() {
       final chat = ScriptedChatModel(const []);
       final session = AskSession(
         app: state,
-        link: FakeLink(chat, answer: const HelperStatus(provider: ModelProvider.anthropic, speaker: 'Claude', models: ['claude-haiku-5-5'], allowed: true, month: '2026-10', stopped: true)),
+        link: FakeLink(
+          chat,
+          answer: const HelperStatus(
+            provider: ModelProvider.anthropic,
+            speaker: 'Claude',
+            models: ['claude-haiku-5-5'],
+            allowed: true,
+            month: '2026-10',
+            stopped: true,
+          ),
+        ),
       );
       addTearDown(session.dispose);
       await pumpScreen(tester, AskScreen(session: session), state: state);
@@ -597,17 +710,27 @@ void main() {
 
     ScriptedChatModel script() {
       final chat = twoChanges();
-      chat.add(ScriptedChatModel.calls([ScriptedChatModel.toolCall('d1', 'delete_chore', {'chore': 'Feed the cat'})]));
+      chat.add(
+        ScriptedChatModel.calls([
+          ScriptedChatModel.toolCall('d1', 'delete_chore', {'chore': 'Feed the cat'}),
+        ]),
+      );
       return chat;
     }
 
     testWidgets('Add or ask anything', (tester) async {
       final state = await on(tester);
       Assistant.links = (_) => FakeLink(ScriptedChatModel(const []));
-      await shootAt(tester, 'assistant_add_or_ask_phone', state: state, location: '/today', act: () async {
-        await openAdd(tester);
-        await typeInSheet(tester, 'lemons');
-      });
+      await shootAt(
+        tester,
+        'assistant_add_or_ask_phone',
+        state: state,
+        location: '/today',
+        act: () async {
+          await openAdd(tester);
+          await typeInSheet(tester, 'lemons');
+        },
+      );
       expect(find.text('Add or ask anything'), findsOneWidget);
       expect(find.text('Add to Groceries'), findsOneWidget, reason: 'a plain add still adds at once');
       expect(find.text('Ask instead'), findsOneWidget);
@@ -616,10 +739,16 @@ void main() {
     testWidgets('a question in Add goes to the helper', (tester) async {
       final state = await on(tester);
       Assistant.links = (_) => FakeLink(ScriptedChatModel(const []));
-      await shootAt(tester, 'assistant_add_question_phone', state: state, location: '/today', act: () async {
-        await openAdd(tester);
-        await typeInSheet(tester, "Who's driving Leo to soccer Tuesday?");
-      });
+      await shootAt(
+        tester,
+        'assistant_add_question_phone',
+        state: state,
+        location: '/today',
+        act: () async {
+          await openAdd(tester);
+          await typeInSheet(tester, "Who's driving Leo to soccer Tuesday?");
+        },
+      );
       expect(find.text('Ask'), findsOneWidget);
       expect(find.text('Den found'), findsNothing, reason: 'a question isn\'t offered as an add');
     });
@@ -634,7 +763,14 @@ void main() {
     testWidgets('phone, night', (tester) async {
       final state = await on(tester);
       Assistant.links = (_) => FakeLink(script());
-      await shootAt(tester, 'assistant_phone_night', state: state, location: '/today', night: true, act: () => conversation(tester));
+      await shootAt(
+        tester,
+        'assistant_phone_night',
+        state: state,
+        location: '/today',
+        night: true,
+        act: () => conversation(tester),
+      );
     });
 
     testWidgets('iPad: a side panel from 840 pt', (tester) async {
@@ -649,13 +785,29 @@ void main() {
     testWidgets('iPad, night', (tester) async {
       final state = await on(tester);
       Assistant.links = (_) => FakeLink(script());
-      await shootAt(tester, 'assistant_tablet_night', state: state, location: '/today', size: tablet, night: true, act: () => conversation(tester));
+      await shootAt(
+        tester,
+        'assistant_tablet_night',
+        state: state,
+        location: '/today',
+        size: tablet,
+        night: true,
+        act: () => conversation(tester),
+      );
     });
 
     testWidgets('200 % text', (tester) async {
       final state = await on(tester);
       Assistant.links = (_) => FakeLink(script());
-      await shootAt(tester, 'assistant_phone_200', state: state, location: '/today', size: tallPhone, text: 2, act: () => conversation(tester));
+      await shootAt(
+        tester,
+        'assistant_phone_200',
+        state: state,
+        location: '/today',
+        size: tallPhone,
+        text: 2,
+        act: () => conversation(tester),
+      );
       expect(find.text('Do it'), findsOneWidget);
     });
   });

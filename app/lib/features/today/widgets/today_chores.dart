@@ -14,16 +14,14 @@ import '../../chores/chores.dart';
 import '../state/today_model.dart';
 import '../words/today_words.dart';
 
-/// Today's chores (Main.dc.html "Chores"). On a phone, a row per person: their face and a pill
-/// per chore. Wider (PadToday), a row per chore with whose it is at the end ([rows]).
+/// One row per chore, with its owner and inline check.
 ///
 /// The ring checks a chore off; the name opens it in place: its steps to check, "Give to…" for
 /// today, and Details. Stars show only while points are on.
 class TodayChores extends StatefulWidget {
-  const TodayChores({super.key, required this.chores, this.rows = false});
+  const TodayChores({super.key, required this.chores});
 
   final List<ChoreDay> chores;
-  final bool rows;
 
   @override
   State<TodayChores> createState() => _TodayChoresState();
@@ -63,23 +61,6 @@ class _TodayChoresState extends State<TodayChores> {
     final days = widget.chores;
     final pointsOn = app.den.family?.pointsEnabled ?? true;
 
-    CheckPill pill(ChoreDay d) => CheckPill(
-          label: d.chore.title,
-          color: _colorOf(app, c, d.owner),
-          done: d.done,
-          late: d.late,
-          stars: pointsOn ? d.pointsAvailable : null,
-          steps: d.stepCount > 0 ? (d.stepsDone, d.stepCount) : null,
-          open: _open == _key(d),
-          onCheck: canCheckChore(app, d.owner) ? () => _check(d) : null,
-          onOpen: () => _toggle(d),
-        );
-
-    Widget? more(Iterable<ChoreDay> group) {
-      final open = group.where((d) => _key(d) == _open).firstOrNull;
-      return open == null ? null : _ChoreMore(day: open, onGive: canSwap(app, open) ? () => _give(open) : null);
-    }
-
     final Widget body;
     if (days.isEmpty) {
       final canAdd = app.allows(DenAction.editChores);
@@ -89,7 +70,7 @@ class _TodayChoresState extends State<TodayChores> {
         actionLabel: canAdd ? 'Add chore' : null,
         onAction: canAdd ? () => context.push('/chore/new') : null,
       );
-    } else if (widget.rows) {
+    } else {
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: ruled([
@@ -109,44 +90,15 @@ class _TodayChoresState extends State<TodayChores> {
                   onCheck: canCheckChore(app, d.owner) ? () => _check(d) : null,
                   onOpen: () => _toggle(d),
                 ),
-                DenReveal(visible: _open == _key(d), child: more([d]) ?? const SizedBox.shrink()),
+                AnimatedSize(
+                  alignment: Alignment.topCenter,
+                  duration: DenMotion.reduced(context) ? Duration.zero : DenMotion.uiSettle,
+                  curve: DenMotion.uiCurve,
+                  child: _open == _key(d)
+                      ? _ChoreMore(day: d, onGive: canSwap(app, d) ? () => _give(d) : null)
+                      : const SizedBox.shrink(),
+                ),
               ],
-            ),
-        ]),
-      );
-    } else {
-      final groups = choreGroups(app.den.members, days, me: app.me?.id);
-      body = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: ruled([
-          for (final g in groups)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: Sp.m),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: g.member == null
-                        ? SizedBox.square(dimension: 40, child: Icon(PhosphorIconsRegular.usersThree, size: 26, color: c.ink))
-                        : DenAvatar(g.member!, size: 40),
-                  ),
-                  const SizedBox(width: Sp.m),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Semantics(
-                          header: true,
-                          label: g.member?.name ?? 'Anyone',
-                          child: Wrap(spacing: Sp.s, runSpacing: Sp.s, children: [for (final d in g.days) pill(d)]),
-                        ),
-                        DenReveal(visible: more(g.days) != null, child: more(g.days) ?? const SizedBox.shrink()),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
             ),
         ]),
       );
@@ -156,7 +108,9 @@ class _TodayChoresState extends State<TodayChores> {
     return DenSection(
       title: 'Chores',
       trailing: days.isEmpty ? null : SectionCount(choresDone(days)),
-      cardPadding: widget.rows ? const EdgeInsets.fromLTRB(10, 4, 18, 4) : const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      cardPadding: !DenLayout.of(context).isCompact
+          ? const EdgeInsets.fromLTRB(10, 4, 18, 4)
+          : const EdgeInsets.fromLTRB(16, 4, 16, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -169,10 +123,7 @@ class _TodayChoresState extends State<TodayChores> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const RowRule(),
-                      DoneRow(
-                        message: note.message,
-                        onUndo: note.receipt?.undoable == true ? () => _undo(note.receipt!) : null,
-                      ),
+                      DoneRow(message: note.message, onUndo: note.receipt?.undoable == true ? () => _undo(note.receipt!) : null),
                     ],
                   ),
           ),
@@ -198,10 +149,7 @@ class _ChoreMore extends StatelessWidget {
     final color = _colorOf(app, c, day.owner);
     final canCheck = canCheckChore(app, day.owner);
     final due = chore.dueTime;
-    final about = [
-      if (due != null) 'Due ${clockWords(due)}',
-      if (chore.notes.isNotEmpty) chore.notes,
-    ].join('. ');
+    final about = [if (due != null) 'Due ${clockWords(due)}', if (chore.notes.isNotEmpty) chore.notes].join('. ');
     return Padding(
       padding: const EdgeInsets.only(top: Sp.m),
       child: Column(
@@ -232,7 +180,9 @@ class _ChoreMore extends StatelessWidget {
                       child: ExcludeSemantics(
                         child: Text(
                           step.text,
-                          style: t.body(day.steps[step.id] != null ? c.ink2 : c.ink).copyWith(
+                          style: t
+                              .body(day.steps[step.id] != null ? c.ink2 : c.ink)
+                              .copyWith(
                                 decoration: day.steps[step.id] != null ? TextDecoration.lineThrough : null,
                                 decorationColor: c.ink2,
                               ),
@@ -254,10 +204,7 @@ class _ChoreMore extends StatelessWidget {
                   icon: const Icon(PhosphorIconsRegular.arrowsLeftRight, size: 18),
                   label: const Text('Give to…'),
                 ),
-              TextButton(
-                onPressed: () => context.push('/chore/${chore.id}?date=${day.date}'),
-                child: const Text('Details'),
-              ),
+              TextButton(onPressed: () => context.push('/chore/${chore.id}?date=${day.date}'), child: const Text('Details')),
             ],
           ),
           const SizedBox(height: DenLayout.headingInset),

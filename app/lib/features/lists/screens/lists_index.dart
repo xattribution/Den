@@ -13,10 +13,11 @@ import '../../../design/words.dart';
 import '../state/lists_model.dart';
 import '../widgets/clear_checked.dart';
 import '../widgets/list_content.dart';
+import '../widgets/list_switcher.dart';
 import '../widgets/list_menu.dart';
 import '../words/list_words.dart';
 
-/// The Lists tab (Lists.dc.html): the lists as chips, pinned first, and the chosen one below,
+/// The Lists tab (Lists.dc.html): a list picker, pinned first, and the chosen one below,
 /// to add to and check off. The chosen list is in the URL: `/lists?list=<id>`.
 class ListsIndex extends StatelessWidget {
   const ListsIndex({super.key});
@@ -112,14 +113,15 @@ class _ListsHomeState extends State<ListsHome> {
                   child: PageHeader(title: 'Lists', large: !compact, trailing: more),
                 ),
                 const SizedBox(height: Sp.m),
-                if (lists.isNotEmpty || canAdd)
-                  ChipRow(
-                    inset: side,
-                    children: [
-                      for (final l in lists)
-                        TagChip(label: l.list.title, selected: l.list.id == current?.list.id, onTap: () => select(l)),
-                      if (canAdd) TagChip(label: 'New list', icon: PhosphorIconsBold.plus, selected: false, onTap: () => context.push('/lists/new')),
-                    ],
+                if (current != null)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: side),
+                    child: ListSwitcher(
+                      index: lists.indexOf(current),
+                      choices: [for (final (i, l) in lists.indexed) Choice(i, l.list.title, detail: listSummary(l))],
+                      select: (i) => select(lists[i]),
+                      create: canAdd ? () => context.push('/lists/new') : null,
+                    ),
                   ),
                 const SizedBox(height: 20),
                 Padding(
@@ -154,7 +156,8 @@ class _ListsHomeState extends State<ListsHome> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (final l in lists) _ListPick(list: l, selected: l.list.id == current?.list.id, onTap: () => select(l)),
+                            for (final l in lists)
+                              _ListPick(list: l, selected: l.list.id == current?.list.id, onTap: () => select(l)),
                           ],
                         ),
                       ),

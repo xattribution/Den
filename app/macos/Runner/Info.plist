@@ -33,9 +33,9 @@
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Den listens when you say what to add, and turns it into text on this Mac.</string>
+	<string>Den listens when you choose to dictate or talk with the AI helper. Voice chat listens again after each reply until you stop or pause.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Den turns what you say into text on this Mac to add events, chores and lists.</string>
+	<string>Den transcribes speech on this Mac. When you ask the AI helper, it receives your words as text.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

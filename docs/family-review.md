@@ -1,5 +1,7 @@
 # Den family product review
 
+See [the follow-up implementation and test plan](experience.md) for changes since this review.
+
 **Keep the four tabs, Flutter, Dart and the local-first hub.** The strongest feature is that a child can finish a job and a parent can add milk without waiting for the network. The biggest design burden is making the parent understand which person, household, list, store or device an action will affect. Put the destination beside the action. Save networking choices for whoever hosts Den.
 
 This review covers the source at `60d5720` and the changes on this branch. It combines code inspection, phone and tablet screenshots, automated checks and a [six-product comparison](family-benchmark.md). The usability targets below are proposals. No household has been observed using this build.
@@ -15,7 +17,7 @@ This review covers the source at `60d5720` and the changes on this branch. It co
 | Put milk on the right list | Implicit grocery destinations exclude incoming and restricted lists. Today reports what was added and what was already there. | If a family has two regular shopping lists, give them a named default instead of relying on pinned order. |
 | Invite a sitter or second parent | Family → Invite someone → Add someone. A sitter can have a last day. Parent and sitter invitations start with approval. Switching names preserves already sent links and discards stale responses. | Test two simultaneous invitations across a slow network, then withdraw one. A guest typed on a seating chart never gets an invitation. |
 | Let another household help | Family → Share with another family. From a list’s More menu, Send a copy sends text. Share live opens just that list’s Off, See and Change controls for linked families. | The entire other household receives the grant. Copies cannot be recalled. Inspect existing grants before rollout. Clearing old list permissions prevents them resuming if a list becomes family-visible again. Calendar access includes notes and locations. |
-| Set places without making accounts | Family → Seating chart → Add table. Parents can name multiple tables, fill seats, swap people by selecting someone already seated, add guests, leave gaps and rotate clockwise. Everyone in the family can view the chart. | A table has 2–16 places down two sides. Named tables are independent reusable plans. Someone can sit at different tables. Simultaneous offline edits to one table resolve as one complete arrangement. |
+| Set places without making accounts | Family → Seating chart → Add table. Parents can name multiple tables, fill seats, swap people by selecting someone already seated, add guests, leave gaps and rotate one place. Everyone in the family can view the chart. | A table has 2–24 side seats and optional head and foot seats. Named tables are independent reusable plans. Someone can sit at different tables. Simultaneous offline edits to one table resolve as one complete arrangement. |
 
 ## Screen critique
 
@@ -31,7 +33,7 @@ This review covers the source at `60d5720` and the changes on this branch. It co
 
 ## Architecture and release order
 
-1. **Before using real family data**, back up and restore to a separate hub. Upgrade hub and clients together for snapshot format 8. Older engines reject seating fields. Audit previous linked-family permissions. The new hub filters restricted lists in both directions, but cannot recall any previously copied content.
+1. **Before using real family data**, back up and restore to a separate hub. Upgrade hub and clients together for snapshot format 9. Older engines reject seating fields. Audit previous linked-family permissions. The new hub filters restricted lists in both directions, but cannot recall any previously copied content.
 2. **Before an iPhone pilot**, reproduce the engine lock handoff and key migration failure cases in the [technical review](mobile-architecture-review.md). A stalled writer and an interrupted key migration could each put unsynced work at risk. These are source-level findings, with no confirmed production loss. Sign both targets, test discovery with local network permission denied, suspend the app and verify foreground reconciliation. Do not promise immediate background delivery.
 3. **During a pilot**, compare the [household trial](family-benchmark.md) against the previous version. Record task completion, wrong-recipient decisions, accidental removals, time to first synced edit and the point where help was needed. Use fictional data. A wrong recipient or a lost completion blocks rollout even when average times improve.
 4. **After the pilot**, prioritize fair per-occurrence turns and per-person routines. Then consider fixed seats, aisle ordering and a lightweight hosted onboarding option. Keep one signed data model regardless of who hosts it.

@@ -1,5 +1,10 @@
 import 'dart:async';
 
+import 'package:den_core/den_core.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+
+import '../../../design/motion.dart';
+
 import 'package:den_net/den_net.dart' show SyncState;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -41,7 +46,7 @@ class TodayScreen extends StatefulWidget {
 
 class _TodayScreenState extends State<TodayScreen> {
   Timer? _tick;
-  int? _hour;
+  int? _minute;
   int _ended = 0;
 
   @override
@@ -57,7 +62,7 @@ class _TodayScreenState extends State<TodayScreen> {
     _tick = Timer.periodic(const Duration(minutes: 1), (_) {
       final app = DenScope.read(context);
       final now = app.den.now();
-      if (app.formats.at(now).hour != _hour || app.snoozesEnded(now) != _ended) setState(() {});
+      if (now ~/ 60000 != _minute || app.snoozesEnded(now) != _ended) setState(() {});
     });
   }
 
@@ -74,15 +79,22 @@ class _TodayScreenState extends State<TodayScreen> {
     final f = app.formats;
     final now = app.den.now();
     final hour = f.at(now).hour;
-    _hour = hour;
+    _minute = now ~/ 60000;
     _ended = app.snoozesEnded(now);
     final compact = DenLayout.of(context).isCompact;
     final tomorrow = showsTomorrow(hour) ? app.den.today(date: f.addDays(view.date, 1)) : null;
 
+    final upcoming = view.events.where((o) => !o.allDay && o.end > now).toList();
+    final next = upcoming.firstOrNull;
     final events = TodayEvents(
-      title: 'Today',
+      title: next == null
+          ? 'Today'
+          : next.start <= now
+          ? 'Happening now'
+          : 'Up next',
       date: view.date,
-      events: view.events,
+      events: [...upcoming, ...view.events.where((o) => o.allDay)],
+      earlier: view.events.where((o) => !o.allDay && o.end <= now).toList(),
       gaps: view.gaps,
       link: SectionLink('Week', onTap: () => context.go('/calendar')),
     );
@@ -105,7 +117,13 @@ class _TodayScreenState extends State<TodayScreen> {
           title: greeting(hour),
           large: !compact,
           trailing: compact
-              ? Row(mainAxisSize: MainAxisSize.min, children: [const SearchButton(), PersonButton(member: app.me)])
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SearchButton(),
+                    PersonButton(member: app.me),
+                  ],
+                )
               : null,
         );
         final notice = _SyncNotice(network: app.network);
@@ -115,18 +133,24 @@ class _TodayScreenState extends State<TodayScreen> {
           return ListView(
             padding: EdgeInsets.fromLTRB(side, several ? Sp.xs : Sp.l, side, Sp.xxl),
             children: [
-              if (several) const Padding(padding: EdgeInsets.only(left: DenLayout.headingInset), child: Align(alignment: Alignment.centerLeft, child: FamilySwitch())),
+              if (several)
+                const Padding(
+                  padding: EdgeInsets.only(left: DenLayout.headingInset),
+                  child: Align(alignment: Alignment.centerLeft, child: FamilySwitch()),
+                ),
               header,
               notice,
+              const SizedBox(height: Sp.m),
+              const _QuickAccess(),
               const AskTodayEntry(padding: EdgeInsets.only(top: Sp.l)),
               const SizedBox(height: DenLayout.sectionGap),
               NeedsYouSection(now: now, gap: DenLayout.sectionGap),
               events,
-              if (ahead != null) ...[const SizedBox(height: DenLayout.sectionGap), ahead],
               const SizedBox(height: DenLayout.sectionGap),
               TodayChores(chores: view.chores),
               const SizedBox(height: DenLayout.sectionGap),
               const TodayGroceries(),
+              if (ahead != null) ...[const SizedBox(height: DenLayout.sectionGap), ahead],
               const AskSetUpLine(padding: EdgeInsets.only(top: DenLayout.sectionGap)),
             ],
           );
@@ -138,6 +162,8 @@ class _TodayScreenState extends State<TodayScreen> {
             children: [
               header,
               notice,
+              const SizedBox(height: Sp.m),
+              const _QuickAccess(),
               const SizedBox(height: DenLayout.sectionGap),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -158,7 +184,7 @@ class _TodayScreenState extends State<TodayScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        TodayChores(chores: view.chores, rows: true),
+                        TodayChores(chores: view.chores),
                         const SizedBox(height: DenLayout.sectionGap),
                         const TodayGroceries(),
                         const AskSetUpLine(padding: EdgeInsets.only(top: DenLayout.sectionGap)),
@@ -198,6 +224,53 @@ class _SyncNotice extends StatelessWidget {
             message: net.describe(),
             action: TextButton(onPressed: () => context.push('/settings'), child: const Text('Sync')),
           ),
+        );
+      },
+    );
+  }
+}
+
+/// Direct adult controls. Large type wraps to two rows without horizontal scrolling.
+class _QuickAccess extends StatelessWidget {
+  const _QuickAccess();
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch(const {RecordType.family, RecordType.redemption});
+    final c = context.colors;
+    final family = app.den.family;
+    final rewards = family?.pointsEnabled ?? true;
+    final options = [
+      (PhosphorIconsRegular.usersThree, 'Family', '/family'),
+      if (rewards) (PhosphorIconsRegular.gift, 'Rewards', '/points'),
+      if (app.allows(DenAction.manageFamily) || (family?.tables.isNotEmpty ?? false))
+        (PhosphorIconsRegular.chair, 'Seating', '/family/seating'),
+      (PhosphorIconsRegular.gearSix, 'Settings', '/settings'),
+    ];
+    return LayoutBuilder(
+      builder: (context, box) {
+        final columns = box.maxWidth / options.length < MediaQuery.textScalerOf(context).scale(76) ? 2 : options.length;
+        return Wrap(
+          runSpacing: Sp.s,
+          children: [
+            for (final (icon, label, path) in options)
+              SizedBox(
+                width: box.maxWidth / columns,
+                child: DenPressable(
+                  onTap: () => context.push(path),
+                  semanticLabel: label,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Column(
+                      children: [
+                        Icon(icon, size: 24, color: c.ink),
+                        const SizedBox(height: 4),
+                        Text(label, style: context.text.meta(c.ink), textAlign: TextAlign.center),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
         );
       },
     );

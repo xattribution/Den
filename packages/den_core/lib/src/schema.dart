@@ -282,8 +282,12 @@ String? _tableEntry(String key, Object? value) {
   if (value == null) return null;
   return shape({
     'name': text(min: 1, max: 60),
+    'head': flag(),
+    'foot': flag(),
     'seats': (_, seats) {
-      if (seats is! List || seats.length < 2 || seats.length > 16) return 'Choose 2 to 16 seats';
+      if (seats is! List || value is! Map) return 'Choose the seats';
+      final sides = seats.length - (value['head'] == true ? 1 : 0) - (value['foot'] == true ? 1 : 0);
+      if (sides < 2 || sides > 24) return 'Choose 2 to 24 side seats';
       final seen = <String>{};
       for (final seat in seats) {
         if (seat == null) continue;
@@ -419,6 +423,7 @@ final Map<String, TypeSpec> typeSpecs = {
     'founderDevice': id(),
     'capture': oneOf(['direct', 'review']),
     'pointsEnabled': flag(),
+    'ladderStep': number(min: 0, max: 100),
     'colors': names(ColorPack.values),
     'oversight': _oversight,
     'assistant': shape({

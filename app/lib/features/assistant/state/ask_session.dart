@@ -35,10 +35,11 @@ class ChangeLine {
 /// One thing the person asked and what came of it: the helper's answer in plain sentences, each
 /// change as a row, a call waiting for "Do it", or why it couldn't answer.
 class Exchange {
-  Exchange(this.asked, {this.spoken = false});
+  Exchange(this.asked, {this.spoken = false, this.readOnly = false});
 
   final String asked;
   final bool spoken;
+  final bool readOnly;
 
   /// The helper's words.
   String answer = '';
@@ -86,7 +87,12 @@ class Exchange {
 /// permissions (a kid gets fewer tools), and what it changes is marked as from the assistant in
 /// History. Model calls go through the family's hub ([HelperLink]).
 class AskSession extends ChangeNotifier {
-  AskSession({required this.app, required this.link, this.packer = const ContextPacker()});
+  AskSession({required this.app, required this.link, this.packer = const ContextPacker()})
+    : _actor = app.den.actor?.id,
+      _family = app.den.familyId;
+
+  final String? _actor, _family;
+  bool get _invalid => _closed || _stopping || app.den.actor?.id != _actor || app.den.familyId != _family || _ruled() != null;
 
   final AppState app;
 
@@ -123,8 +129,7 @@ class AskSession extends ChangeNotifier {
   /// The exchange waiting for "Do it", if any.
   Exchange? get waiting => exchanges.where((x) => x.pending != null).lastOrNull;
 
-  ActionContext _context() =>
-      ActionContext(app.den, member: app.den.actor?.id, surface: Surface.assistant, caller: 'assistant');
+  ActionContext _context() => ActionContext(app.den, member: app.den.actor?.id, surface: Surface.assistant, caller: 'assistant');
 
   /// Whether the conversation was ended ("New chat", or the app let it go): the helper may still
   /// be answering, but it changes nothing more and nothing new is sent.
@@ -181,18 +186,18 @@ class AskSession extends ChangeNotifier {
 
   /// Sends [words] to the helper. "Undo that" takes back the last change here, without asking
   /// the helper.
-  Future<void> ask(String words, {bool spoken = false}) async {
+  Future<void> ask(String words, {bool spoken = false, bool readOnly = false}) async {
     final text = words.trim();
-    if (text.isEmpty || _busy || _closed) return;
+    if (text.isEmpty || _busy || _closed || app.den.actor?.id != _actor || app.den.familyId != _family) return;
     for (final x in exchanges) {
       if (x.pending != null) {
         x.declined = x.pending!.preview;
         x.pending = null;
       }
     }
-    final x = Exchange(text, spoken: spoken);
+    final x = Exchange(text, spoken: spoken, readOnly: readOnly);
     exchanges.add(x);
-    if (UndoIntent.matches(text)) {
+    if (!spoken && !readOnly && UndoIntent.matches(text)) {
       await _undoLast(x);
       return;
     }
@@ -211,14 +216,14 @@ class AskSession extends ChangeNotifier {
   Future<void> retry(Exchange x) async {
     if (_busy || x.problem == null) return;
     if (x.problem!.kind != ProblemKind.stopped) exchanges.remove(x);
-    await ask(x.asked, spoken: x.spoken);
+    await ask(x.asked, spoken: x.spoken, readOnly: x.readOnly);
   }
 
   /// The person tapped "Do it" ([approve]) or "Not now" on the waiting change.
   Future<void> decide({required bool approve}) async {
     final x = waiting;
     final loop = _loop;
-    if (x == null || loop == null || _busy) return;
+    if (x == null || loop == null || _busy || _invalid) return;
     if (!approve) x.declined = x.pending!.preview;
     x.pending = null;
     await _turn(x, () => loop.decide(approve: approve));
@@ -339,10 +344,7 @@ class AskSession extends ChangeNotifier {
         x.answer = said;
     }
     if (x.answer.isEmpty && x.changes.isEmpty && x.pending == null && x.problem == null && x.declined == null) {
-      final failed = r.steps
-          .where((s) => s.status == StepStatus.failed && s.error != null)
-          .map((s) => s.error!)
-          .firstOrNull;
+      final failed = r.steps.where((s) => s.status == StepStatus.failed && s.error != null).map((s) => s.error!).firstOrNull;
       x.answer = failed ?? "$speaker didn't say anything. Try asking another way.";
     }
   }
@@ -359,9 +361,9 @@ class AskSession extends ChangeNotifier {
   /// Gets the hub's word for this person and starts the loop, or says why the helper can't
   /// answer: off, not set up, a spent budget, a kid's day used up. The hub checks all of it again.
   Future<HelperProblem?> _ready() async {
-    if (_loop != null) return null;
     final ruled = _ruled();
     if (ruled != null) return ruled;
+    if (_loop != null) return null;
     final link = this.link!;
     final me = this.me!;
     // What Ask asked the hub as it opened, when that was a moment ago.
@@ -370,13 +372,24 @@ class AskSession extends ChangeNotifier {
     _statusAt = DateTime.now();
     final said = _said(status);
     if (said != null) return said;
-    final chat = _UntilClosed(await link.model(status), () => _closed || _stopping);
+    final chat = _UntilClosed(await link.model(status), () => _invalid);
     final execute = actionExecutor(_runner, _context, speaker: status.speaker ?? status.provider!.speaker);
     _loop = AssistantLoop(
       model: chat,
       tools: assistantTools(_runner, _context()),
-      execute: (call) async =>
-          _closed || _stopping ? const ToolFailed('They closed Ask, so nothing changed.') : execute(call),
+      execute: (call) async {
+        if (_invalid) return const ToolFailed('Ask is no longer available.');
+        if (exchanges.last.readOnly && call.tool.effect != ToolEffect.read) {
+          return const ToolFailed('This is a read-only question. Do not change anything.');
+        }
+        // Recognition is fallible. An audible yes never authorizes a write.
+        if (exchanges.last.spoken && call.mode == ToolMode.run && call.tool.effect != ToolEffect.read) {
+          final preview = await execute(ToolInvocation(call: call.call, tool: call.tool, mode: ToolMode.preview));
+          if (preview is ToolDone) return ToolNeedsConfirmation(preview.summary ?? 'Make this change?', details: preview.result);
+          return preview;
+        }
+        return execute(call);
+      },
       cacheKey: 'den-${app.den.familyId ?? ''}-${me.id}',
     );
     return null;
@@ -421,7 +434,17 @@ class AskSession extends ChangeNotifier {
         for (final c in x.changes)
           if (!c.undone) c.receipt,
     ];
-    return packer.pack(assistantSnapshot(app, now: app.den.now()), receipts: kept).blocks;
+    return [
+      ...packer.pack(assistantSnapshot(app, now: app.den.now()), receipts: kept).blocks,
+      if (exchanges.lastOrNull?.readOnly == true)
+        const SystemBlock(
+          'Read only. Use only lookup tools. Never change records. For rewards, check available stars after reservations, not earned stars or level.',
+        ),
+      if (exchanges.lastOrNull?.spoken == true)
+        const SystemBlock(
+          'This is a voice conversation. Give a concise spoken answer, no markdown. Resolve ambiguous people, dates or lists with a question. Never claim a change was applied without its tool result. Changes need a tap.',
+        ),
+    ];
   }
 
   void _notify() {

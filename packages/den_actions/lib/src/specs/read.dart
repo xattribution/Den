@@ -116,13 +116,16 @@ List<ActionSpec> readActions() => [
         name: 'points.get',
         mcpName: 'get_points',
         title: 'Stars and rewards',
-        description: 'Star totals per person, goals with standings, recent points, rewards to spend stars on, '
+        description: 'Star balances, available stars after reservations, achievement levels, goals with standings, recent points, rewards to spend stars on, '
             'and requests waiting for a parent.',
         input: S.input({
           'person': S.person('Only this person\'s total and recent points.'),
           'recent': S.integer('How many recent points (default 20).', min: 0, max: 200),
         }),
-        output: S.output({...pointsShape, 'reached': S.array(reachedShape, 'Goals people have reached, now running.')}),
+        output: S.output({...pointsShape,
+          'available': S.dictionary('Member id to spendable balance after pending requests.'),
+          'achievements': S.dictionary('Member id to level, earned and left to next level when visible and enabled.'),
+          'reached': S.array(reachedShape, 'Goals people have reached, now running.')}),
         scopes: const {Scope.read},
         effect: Effect.read,
         engine: const {},
@@ -569,8 +572,20 @@ ActionResult points(ActionContext c, ActionInput a) {
   if (who != null) data['totals'] = {who: summary.totals[who] ?? 0};
   final totals = (data['totals'] as Map).cast<String, Object?>();
   final text = StringBuffer(c.den.family?.pointsEnabled == false ? 'Stars are turned off.\n' : '');
+  final family = c.den.family;
+  final step = family != null && family.pointsEnabled && viewWithin(c.den, c.readable) ? family.ladderStep : 0;
+  final achievements = <String, Object?>{};
+  data['available'] = {for (final id in totals.keys) id: summary.available(id)};
+  data['achievements'] = achievements;
   for (final e in totals.entries) {
-    text.writeln('- ${c.people.name(e.key)}: ${stars(e.value! as int)}');
+    final id = e.key;
+    text.write('- ${c.people.name(id)}: ${stars(e.value! as int)}, ${summary.available(id)} available');
+    final rank = summary.achievement(id, step);
+    if (rank != null) {
+      achievements[id] = {'level': rank.level, 'earned': summary.earned[id] ?? 0, 'left': rank.left};
+      text.write(', level ${rank.level}, ${rank.left} to next level');
+    }
+    text.writeln();
   }
   final reached = goalsReached(c, narrowed.goals);
   for (final g in narrowed.goals) {

@@ -19,6 +19,26 @@ Future<void> settle(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('Reward settings change levels without changing balances', (tester) async {
+    final state = await demo(tester);
+    final before = state.den.points().totals;
+    await pumpScreen(tester, const PointsScreen(), state: state, pushed: true);
+    await tester.tap(find.byTooltip('Reward settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Achievement levels'));
+    await tester.pumpAndSettle();
+    tester.widget<Slider>(find.byType(Slider)).onChanged!(20);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save levels'));
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Save levels'));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pumpAndSettle();
+    expect(state.den.family!.ladderStep, 20);
+    expect(state.den.points().totals, before);
+  });
+
   testWidgets('Points, phone, day', (tester) async {
     final state = await demo(tester);
     await shoot(tester, 'points_phone', const PointsScreen(), state: state, size: const Size(390, 2200));
@@ -50,7 +70,9 @@ void main() {
     await shoot(tester, 'points_adjust_phone', AdjustScreen(member: kid.id), state: state);
   });
 
-  testWidgets('Taking more stars than someone has says where it leaves them, as assistants are asked (MCP eval #11)', (tester) async {
+  testWidgets('Taking more stars than someone has says where it leaves them, as assistants are asked (MCP eval #11)', (
+    tester,
+  ) async {
     final state = await demo(tester);
     final kid = state.den.members.firstWhere((m) => m.isKid);
     final balance = state.den.points().totals[kid.id] ?? 0;
@@ -83,7 +105,7 @@ void main() {
     await shoot(tester, 'points_goal_new_phone', const GoalEditorScreen(), state: state, size: tall);
   });
 
-  testWidgets('A goal from an older app\'s race opens as the one kind there is, phone, night', (tester) async {
+  testWidgets('A race goal keeps its finish rule, phone, night', (tester) async {
     final state = await demo(tester);
     final race = state.den.points().goals.firstWhere((g) => g.goal.title == 'First to 25 stars');
     await shoot(

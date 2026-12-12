@@ -14,7 +14,7 @@ import '../../../design/forms/forms.dart';
 import '../state/lists_model.dart';
 
 /// Adds a list or changes one: its name and kind, one optional date it's needed by, and whether
-/// it's pinned; the event it's for and who sees it are under More options. `/lists/new`,
+/// it's pinned. Sharing is beside the kind, with an optional event below. `/lists/new`,
 /// `/lists/:id/edit`.
 class ListEditorScreen extends StatefulWidget {
   const ListEditorScreen({super.key, this.id});
@@ -141,9 +141,7 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
       title: 'Which event is it for?',
       value: _event,
       empty: 'Nothing on the calendar in the next four months.',
-      choices: [
-        for (final o in upcoming) Choice(o.event.id, o.title, detail: f.relative(f.localDate(o.start), app.today)),
-      ],
+      choices: [for (final o in upcoming) Choice(o.event.id, o.title, detail: f.relative(f.localDate(o.start), app.today))],
     );
     if (picked != null) {
       setState(() {
@@ -161,9 +159,7 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
     if (!app.allows(DenAction.editLists)) {
       return Scaffold(
         appBar: AppBar(title: Text(_isNew ? 'New list' : 'Edit list')),
-        body: const EmptyLine(
-          message: 'Adding and changing lists needs a parent\'s OK. Ask a parent to turn it on for you.',
-        ),
+        body: const EmptyLine(message: 'Adding and changing lists needs a parent\'s OK. Ask a parent to turn it on for you.'),
       );
     }
     if (!_isNew && _existing == null) {
@@ -216,23 +212,55 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
                 ),
                 FieldError(_titleError),
                 const FieldLabel('Kind'),
-                Wrap(
-                  spacing: Sp.s,
-                  runSpacing: Sp.s,
-                  children: [
-                    for (final k in ListKind.values)
-                      TagChip(
-                        icon: Pictograms.listKind(k),
-                        label: kindWords(k),
-                        selected: _kind == k,
-                        onTap: () => setState(() => _kind = k),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: PickerButton.outlined(
+                    icon: Pictograms.listKind(_kind),
+                    label: kindWords(_kind),
+                    onTap: () async {
+                      FocusScope.of(context).unfocus();
+                      final kind = await showChoiceSheet<ListKind>(
+                        context,
+                        title: 'List kind',
+                        value: _kind,
+                        choices: [for (final k in ListKind.values) Choice(k, kindWords(k))],
+                      );
+                      if (mounted && kind != null) setState(() => _kind = kind);
+                    },
+                  ),
+                ),
+                const FieldLabel('Who sees it'),
+                if (othersPrivate && !_audienceChanged)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Only ${app.den.member(privateOwner)?.name ?? 'one person'}',
+                          style: context.text.body(c.ink),
+                        ),
                       ),
-                  ],
-                ),
-                const FieldLabel(
-                  'Needed by',
-                  info: 'A list needed by a date shows on Today, and in Needs you the day before.',
-                ),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _audience = Audience.everyone;
+                          _audienceChanged = true;
+                        }),
+                        child: const Text('Share with everyone'),
+                      ),
+                    ],
+                  )
+                else
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: DenSegmented<Audience>(
+                      options: audiences,
+                      value: audiences.containsKey(_audience) ? _audience : Audience.everyone,
+                      onChanged: (a) => setState(() {
+                        _audience = a;
+                        _audienceChanged = true;
+                      }),
+                    ),
+                  ),
+                const FieldLabel('Needed by', info: 'A list needed by a date shows on Today, and in Needs you the day before.'),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: PickerButton.outlined(
@@ -246,9 +274,9 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
                     },
                     onClear: _lifecycle == ListLifecycle.dated
                         ? () => setState(() {
-                              _lifecycle = ListLifecycle.running;
-                              _needBy = null;
-                            })
+                            _lifecycle = ListLifecycle.running;
+                            _needBy = null;
+                          })
                         : null,
                   ),
                 ),
@@ -261,67 +289,26 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
                   onChanged: (v) => setState(() => _pinned = v),
                 ),
                 const SizedBox(height: Sp.l),
-                // An event's list and who sees it, out of the way until asked for, and open from
-                // the start when the list already uses one.
-                MoreOptions(
-                  initiallyOpen: _lifecycle == ListLifecycle.event || (_existing != null && _audience != Audience.everyone),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const FieldLabel('For an event', top: Sp.s, info: 'A list for an event shows on Today on the day of the event.'),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: PickerButton.outlined(
-                          icon: PhosphorIconsRegular.calendarCheck,
-                          label: _lifecycle != ListLifecycle.event
-                              ? 'No event'
-                              : event == null
-                                  ? (_event == null ? 'Choose an event' : 'An event that was removed')
-                                  : '${event.title}, ${f.relative(f.localDate(event.start), app.today)}',
-                          onTap: () async {
-                            await _pickEvent();
-                            if (_event != null) setState(() => _lifecycle = ListLifecycle.event);
-                          },
-                          onClear: _lifecycle == ListLifecycle.event
-                              ? () => setState(() {
-                                    _lifecycle = _needBy == null ? ListLifecycle.running : ListLifecycle.dated;
-                                    _event = null;
-                                  })
-                              : null,
-                        ),
-                      ),
-                      const FieldLabel('Who sees it'),
-                      if (othersPrivate && !_audienceChanged)
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Only ${app.den.member(privateOwner)?.name ?? 'one person'}',
-                                style: context.text.body(c.ink),
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: () => setState(() {
-                                _audience = Audience.everyone;
-                                _audienceChanged = true;
-                              }),
-                              child: const Text('Share with everyone'),
-                            ),
-                          ],
-                        )
-                      else
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: DenSegmented<Audience>(
-                            options: audiences,
-                            value: audiences.containsKey(_audience) ? _audience : Audience.everyone,
-                            onChanged: (a) => setState(() {
-                              _audience = a;
-                              _audienceChanged = true;
-                            }),
-                          ),
-                        ),
-                    ],
+                const FieldLabel('For an event', top: Sp.s, info: 'A list for an event shows on Today on the day of the event.'),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: PickerButton.outlined(
+                    icon: PhosphorIconsRegular.calendarCheck,
+                    label: _lifecycle != ListLifecycle.event
+                        ? 'No event'
+                        : event == null
+                        ? (_event == null ? 'Choose an event' : 'An event that was removed')
+                        : '${event.title}, ${f.relative(f.localDate(event.start), app.today)}',
+                    onTap: () async {
+                      await _pickEvent();
+                      if (_event != null) setState(() => _lifecycle = ListLifecycle.event);
+                    },
+                    onClear: _lifecycle == ListLifecycle.event
+                        ? () => setState(() {
+                            _lifecycle = _needBy == null ? ListLifecycle.running : ListLifecycle.dated;
+                            _event = null;
+                          })
+                        : null,
                   ),
                 ),
                 if (!_isNew) ...[

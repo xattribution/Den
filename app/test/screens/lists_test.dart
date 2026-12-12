@@ -4,6 +4,8 @@ import 'package:den_app/features/lists/screens/list_editor.dart';
 import 'package:den_app/features/lists/words/list_words.dart';
 import 'package:den_app/features/lists/screens/lists_index.dart';
 import 'package:den_app/features/lists/widgets/item_adder.dart';
+import 'package:den_app/features/lists/widgets/list_switcher.dart';
+import 'package:den_app/design/widgets.dart' show Choice;
 import 'package:den_app/app/app_state.dart';
 import 'package:den_core/den_core.dart';
 import 'package:flutter/material.dart';
@@ -11,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/shots.dart';
 import 'chores_shots.dart';
-import 'family_fakes.dart' show pumpScreen;
+import 'family_fakes.dart' show pumpScreen, matchShot;
 
 String _groceries(AppState state) => groceriesList(state.den)!.list.id;
 
@@ -48,9 +50,30 @@ void main() {
     });
   });
 
+  testWidgets('Find one of several similarly named family lists', (tester) async {
+    final state = await demo(tester);
+    var selected = 0;
+    await pumpScreen(tester, Scaffold(body: SafeArea(child: ListSwitcher(
+      index: 0,
+      choices: [for (var i = 0; i < 9; i++) Choice(i, 'Groceries', detail: 'Household $i')],
+      select: (i) => selected = i,
+    ))), state: state);
+    await tester.tap(find.byType(ListSwitcher));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'hold 7');
+    await tester.pumpAndSettle();
+    expect(findWords('Household 6'), findsNothing);
+    await tester.tap(findWords('Household 7'));
+    await tester.pumpAndSettle();
+    expect(selected, 7);
+  });
+
   testWidgets('Lists, phone, day', (tester) async {
     final state = await demo(tester);
     await shoot(tester, 'lists_index_phone', const ListsHome(), state: state, size: tall);
+    await tester.tap(find.byType(ListSwitcher));
+    await tester.pumpAndSettle();
+    await matchShot('lists_switcher_phone');
   });
 
   testWidgets('Lists, phone, night', (tester) async {
@@ -65,18 +88,18 @@ void main() {
 
   testWidgets('Groceries, phone, day', (tester) async {
     final state = await demo(tester);
-    await shoot(tester, 'lists_groceries_phone', ListDetailScreen(id: _groceries(state)), state: state, size: tall);
+    await shoot(
+      tester,
+      'lists_groceries_phone',
+      ListDetailScreen(id: _groceries(state)),
+      state: state,
+      size: tall,
+    );
   });
 
   testWidgets('Groceries, phone, night', (tester) async {
     final state = await demo(tester);
-    await shoot(
-      tester,
-      'lists_groceries_phone_night',
-      ListDetailScreen(id: _groceries(state)),
-      state: state,
-      night: true,
-    );
+    await shoot(tester, 'lists_groceries_phone_night', ListDetailScreen(id: _groceries(state)), state: state, night: true);
   });
 
   testWidgets('Groceries at one store, phone', (tester) async {
@@ -88,6 +111,8 @@ void main() {
       state: state,
       size: tall,
       act: (tester) async {
+        await tester.tap(find.byKey(const ValueKey('store-filter')));
+        await tester.pumpAndSettle();
         await tester.tap(find.textContaining('Target ').first);
         await tester.pumpAndSettle();
       },
@@ -133,7 +158,12 @@ void main() {
   testWidgets('Checking crosses an item off where it is, and a tap there takes it back', (tester) async {
     final state = await demo(tester);
     final id = _groceries(state);
-    await pumpScreen(tester, ListDetailScreen(id: id), state: state, size: tall);
+    await pumpScreen(
+      tester,
+      ListDetailScreen(id: id),
+      state: state,
+      size: tall,
+    );
     final names = [for (final i in state.den.list(id)!.items) i.text];
     Map<String, Offset> where() => {for (final n in names) n: tester.getTopLeft(findWords(n))};
     final before = where();
@@ -185,10 +215,20 @@ void main() {
   testWidgets('At Costco, clearing the cart leaves everyone else’s purchases alone', (tester) async {
     final state = await demo(tester);
     final id = _groceries(state);
-    await pumpScreen(tester, ListDetailScreen(id: id), state: state, size: tall);
-    List<String> checked() => [for (final i in state.den.list(id)!.items) if (i.checked) i.text];
+    await pumpScreen(
+      tester,
+      ListDetailScreen(id: id),
+      state: state,
+      size: tall,
+    );
+    List<String> checked() => [
+      for (final i in state.den.list(id)!.items)
+        if (i.checked) i.text,
+    ];
 
     final before = checked();
+    await tester.tap(find.byKey(const ValueKey('store-filter')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Costco 4'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Clear checked (1)'));
@@ -202,8 +242,15 @@ void main() {
   testWidgets('Still need filters without deleting and Edit is visible without a long press', (tester) async {
     final state = await demo(tester);
     final id = _groceries(state);
-    await pumpScreen(tester, ListDetailScreen(id: id), state: state, size: tall);
+    await pumpScreen(
+      tester,
+      ListDetailScreen(id: id),
+      state: state,
+      size: tall,
+    );
 
+    await tester.tap(find.byKey(const ValueKey('store-filter')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Costco 4'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Still need (4)'));
@@ -233,7 +280,12 @@ void main() {
   testWidgets('New things go to the store showing, the chip stays as picked, and "@" moves it', (tester) async {
     final state = await demo(tester);
     final id = _groceries(state);
-    await pumpScreen(tester, ListDetailScreen(id: id), state: state, size: tall);
+    await pumpScreen(
+      tester,
+      ListDetailScreen(id: id),
+      state: state,
+      size: tall,
+    );
     final chip = find.byType(StoreChip);
     String chipSays() => tester.widget<StoreChip>(chip).store ?? 'Any store';
     final add = find.byType(TextField).first;
@@ -245,6 +297,8 @@ void main() {
     }
 
     expect(chipSays(), 'Any store');
+    await tester.tap(find.byKey(const ValueKey('store-filter')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Costco 4'));
     await tester.pumpAndSettle();
     expect(chipSays(), 'Costco', reason: 'it follows the store showing');
@@ -410,6 +464,12 @@ void main() {
   testWidgets('At 200 % text the add field, chips and rows wrap', (tester) async {
     final state = await demo(tester);
     withTextScale(tester, 2);
-    await shoot(tester, 'lists_groceries_phone_200', ListDetailScreen(id: _groceries(state)), state: state, size: const Size(390, 2600));
+    await shoot(
+      tester,
+      'lists_groceries_phone_200',
+      ListDetailScreen(id: _groceries(state)),
+      state: state,
+      size: const Size(390, 2600),
+    );
   });
 }

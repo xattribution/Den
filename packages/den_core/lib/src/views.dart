@@ -171,6 +171,7 @@ class GoalStanding {
 class PointsSummary {
   const PointsSummary({
     required this.totals,
+    this.earned = const {},
     required this.goals,
     required this.recent,
     required this.rewards,
@@ -179,6 +180,16 @@ class PointsSummary {
 
   /// memberId -> current balance (earned + adjustments - approved redemptions).
   final Map<String, int> totals;
+
+  /// All visible chore and step earnings, before the history display cap.
+  /// Spending, adjustments and pending requests never move a level.
+  final Map<String, int> earned;
+
+  ({int level, int progress, int left})? achievement(String member, int step) {
+    if (step <= 0) return null;
+    final stars = earned[member] ?? 0;
+    return (level: stars ~/ step + 1, progress: stars % step, left: step - stars % step);
+  }
   final List<GoalStanding> goals;
 
   /// Newest first.

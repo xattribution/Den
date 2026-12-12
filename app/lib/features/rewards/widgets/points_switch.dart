@@ -5,8 +5,7 @@ import '../../../app/app_state.dart';
 import '../../../design/widgets.dart' show SwitchLine;
 import '../state/reward_actions.dart';
 
-/// Points on or off for the whole family, for Settings, under Family (it isn't on the points
-/// screen any more). Off hides every star: on chores, Today, the kids' screens and Add. Only
+/// Points on or off for the whole family, for Family and Reward settings. Off hides every star: on chores, Today, the kids' screens and Add. Only
 /// someone who may manage the family sees it working; anyone else sees it and can't change it.
 ///
 /// Settings → Family drops this in as is; it writes through the rewards' actions, so the hub's
@@ -24,9 +23,7 @@ class PointsSwitch extends StatelessWidget {
       label: 'Stars and rewards',
       detail: on ? 'Stars for chores and goals, and rewards to spend them on' : 'Off: no stars show anywhere',
       value: on,
-      onChanged: app.allows(DenAction.manageFamily)
-          ? (v) => attempt(context, () => context.rewardActions.setPointsOn(v))
-          : null,
+      onChanged: app.allows(DenAction.manageFamily) ? (v) => attempt(context, () => context.rewardActions.setPointsOn(v)) : null,
     );
   }
 }

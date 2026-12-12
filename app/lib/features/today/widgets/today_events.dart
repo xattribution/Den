@@ -15,11 +15,20 @@ import '../words/today_words.dart';
 /// whether anyone is driving), and their faces. Two of one person's events at once say so under
 /// the second. Nothing on: one line, and Add event for someone who may.
 class TodayEvents extends StatelessWidget {
-  const TodayEvents({super.key, required this.title, required this.date, required this.events, this.gaps = const [], this.link});
+  const TodayEvents({
+    super.key,
+    required this.title,
+    required this.date,
+    required this.events,
+    this.gaps = const [],
+    this.earlier = const [],
+    this.link,
+  });
 
   final String title;
   final String date;
   final List<Occurrence> events;
+  final List<Occurrence> earlier;
   final List<Gap> gaps;
 
   /// "Week" on Today, "Calendar" on Tomorrow.
@@ -39,7 +48,11 @@ class TodayEvents extends StatelessWidget {
       final canAdd = app.allows(DenAction.editEvents);
       body = EmptyState(
         compact: true,
-        message: date == app.today ? 'Nothing on the calendar today.' : 'Nothing on the calendar ${app.formats.relative(date, app.today).toLowerCase()}.',
+        message: earlier.isNotEmpty
+            ? 'Nothing else on the calendar today.'
+            : date == app.today
+            ? 'Nothing on the calendar today.'
+            : 'Nothing on the calendar ${app.formats.relative(date, app.today).toLowerCase()}.',
         actionLabel: canAdd ? 'Add event' : null,
         onAction: canAdd ? () => context.push('/event/new?date=$date') : null,
       );
@@ -62,7 +75,20 @@ class TodayEvents extends StatelessWidget {
         ]),
       );
     }
-    return DenSection(title: title, trailing: link, child: body);
+    return DenSection(
+      title: title,
+      trailing: link,
+      child: earlier.isEmpty
+          ? body
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                body,
+                const RowRule(),
+                _Earlier(key: ValueKey(date), events: earlier),
+              ],
+            ),
+    );
   }
 }
 
@@ -103,7 +129,10 @@ class EventLine extends StatelessWidget {
               return Row(
                 children: [
                   Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [time, const SizedBox(height: 2), words]),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [time, const SizedBox(height: 2), words],
+                    ),
                   ),
                   const SizedBox(width: Sp.s),
                   faces,
@@ -124,4 +153,31 @@ class EventLine extends StatelessWidget {
       ),
     );
   }
+}
+
+class _Earlier extends StatefulWidget {
+  const _Earlier({super.key, required this.events});
+  final List<Occurrence> events;
+  @override
+  State<_Earlier> createState() => _EarlierState();
+}
+
+class _EarlierState extends State<_Earlier> {
+  bool open = false;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      NavRow(
+        label: open ? 'Hide earlier events' : 'Earlier today (${widget.events.length})',
+        icon: open ? PhosphorIconsRegular.caretUp : PhosphorIconsRegular.caretDown,
+        chevron: false,
+        onTap: () => setState(() => open = !open),
+      ),
+      DenReveal(
+        visible: open,
+        child: Column(children: [for (final o in widget.events) EventLine(o)]),
+      ),
+    ],
+  );
 }
