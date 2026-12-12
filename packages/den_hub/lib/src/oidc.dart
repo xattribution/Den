@@ -656,7 +656,7 @@ class OidcProvider {
 
   /// Checks [idToken] (see the library's comment) for a sign-in that sent [nonce], at [now]
   /// (UTC milliseconds). Throws [OidcRefused].
-  Future<OidcIdentity> verify(http.Client client, String idToken, {required String nonce, required int now}) async {
+  Future<OidcIdentity> verify(http.Client client, String idToken, {required String nonce, required int now, bool acceptPrivateRelay = false}) async {
     final jwt = Jwt.parse(idToken);
     final alg = jwt.header['alg'];
     if (alg != 'RS256') throw OidcRefused(alg == 'none' ? 'an unsigned token (alg none)' : 'a token not signed with RS256');
@@ -666,12 +666,12 @@ class OidcProvider {
     final key = await _key(client, kid, now);
     if (key == null) throw const OidcRefused('a token signed with a key the provider doesn\'t publish');
     if (!rsaVerifySha256(key, jwt.signingInput, jwt.signature)) throw const OidcRefused('a token whose signature doesn\'t verify');
-    return checkClaims(jwt.claims, nonce: nonce, now: now);
+    return checkClaims(jwt.claims, nonce: nonce, now: now, acceptPrivateRelay: acceptPrivateRelay);
   }
 
   /// Checks a signed token's [claims] for a sign-in that sent [nonce], at [now]. Throws
   /// [OidcRefused].
-  OidcIdentity checkClaims(Map<String, Object?> claims, {required String nonce, required int now}) {
+  OidcIdentity checkClaims(Map<String, Object?> claims, {required String nonce, required int now, bool acceptPrivateRelay = false}) {
     final iss = claims['iss'];
     if (iss is! String || !issuers.contains(iss)) throw const OidcRefused('a token from another issuer');
     final aud = claims['aud'];
@@ -700,7 +700,7 @@ class OidcProvider {
       throw const OidcRefused('an account with no email', kind: OidcRefusal.unverifiedEmail);
     }
     final domain = email.substring(at + 1);
-    if (domain == appleRelayDomain || domain.endsWith('.$appleRelayDomain') || _yes(claims['is_private_email'])) {
+    if (!acceptPrivateRelay && (domain == appleRelayDomain || domain.endsWith('.$appleRelayDomain') || _yes(claims['is_private_email']))) {
       throw const OidcRefused('a Hide My Email address', kind: OidcRefusal.relayEmail);
     }
     if (!_yes(claims['email_verified'])) {

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'device_auth.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -10,6 +12,7 @@ import 'body.dart';
 import 'context.dart';
 import 'edge.dart';
 import 'http_util.dart';
+import 'managed.dart';
 import 'setup.dart' show restrictToOwner;
 
 /// Invites a parent sends as a message (`/api/v1/invites`), so someone can join from anywhere,
@@ -77,6 +80,7 @@ class HubInvites {
   /// Adds the invite routes.
   void register(Routes routes) {
     routes
+      ..add('POST', '/api/v1/invites/email', (r, _) => email(r))
       ..add('POST', '/api/v1/invites', (r, _) => create(r))
       ..add('POST', '/api/v1/invites/redeem', (r, _) => redeem(r));
   }
@@ -130,6 +134,33 @@ class HubInvites {
 
   /// Who an invite's context names: null for anyone, the member id after `invite:`.
   static String? _memberOf(String context) => context.startsWith('invite:') ? context.substring('invite:'.length) : null;
+
+  final List<int> _mailTimes = [];
+
+  /// A signed parent may send a waiting invite, with approval still required.
+  Future<Response> email(Request request) async {
+    final base = hub.config.publicUrl;
+    if (!Managed.active || base == null || !base.isScheme('https')) throw ApiError.notFound();
+    final signed = await DeviceAuth(hub).withBody(request, limit: 2048);
+    DeviceAuth.parentOf(signed.check);
+    final body = jsonDecode(utf8.decode(signed.body));
+    if (body is! Map || body['email'] is! String || body['words'] is! String) throw ApiError.invalid('Email and invite required.');
+    final recipient = (body['email'] as String).trim();
+    final words = normalizeCode(body['words'] as String);
+    if (words == null || recipient.length > 254 || !RegExp(r'^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$').hasMatch(recipient)) {
+      throw ApiError.invalid('Check the email address and invitation.');
+    }
+    _mailTimes.removeWhere((at) => at < hub.now() - 3600000);
+    if (_mailTimes.length >= 12) throw ApiError(429, 'rate_limited', 'Try again later.');
+    _mailTimes.add(hub.now());
+    final slot = await InviteWords.slot(words);
+    final invite = _invites['slot:$slot'];
+    if (invite is! Map || invite['key'] != null || (invite['expires'] as int) <= hub.now()) {
+      throw ApiError.invalid('Make a new invite that needs approval.');
+    }
+    await Managed.mail(DenLink(kind: DenLinkKind.family, words: words).link(base), recipient, slot);
+    return jsonResponse({'sent': true});
+  }
 
   /// `POST /api/v1/invites`: a parent's signed invite grant; answers the four words and a link.
   Future<Response> create(Request request) async {

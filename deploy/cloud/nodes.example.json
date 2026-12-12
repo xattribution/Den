@@ -1,0 +1,4 @@
+[
+  {"domain":"east1.families.example.com","port":47733,"data":"/srv/den/east1","capacity":20},
+  {"domain":"east2.families.example.com","port":47734,"data":"/srv/den/east2","capacity":20,"standby":true}
+]

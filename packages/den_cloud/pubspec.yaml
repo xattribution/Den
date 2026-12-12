@@ -1,0 +1,21 @@
+name: den_cloud
+description: Den hosted account service and private dispatcher.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.10.4
+dependencies:
+  den_hub:
+    path: ../den_hub
+  http: ^1.5.0
+  shelf: ^1.4.2
+  sqlite3: ^3.7.1
+dev_dependencies:
+  den_core:
+    path: ../den_core
+  test: ^1.31.1
+  lints: ^6.1.0
+hooks:
+  user_defines:
+    sqlite3:
+      source: system

@@ -9,6 +9,7 @@ import 'package:shelf/shelf.dart';
 import 'context.dart';
 import 'device_auth.dart';
 import 'http_util.dart';
+import 'managed.dart';
 import 'setup.dart' show restrictToOwner;
 import 'usage.dart';
 
@@ -65,12 +66,15 @@ class HubAssistant {
   Map<String, Object?> get _saved => hub.state.read(_doc);
 
   /// The provider the hub runs the assistant with, or null.
-  ModelProvider? get provider => ModelProvider.byId(_saved['provider'] as String?);
+  ModelProvider? get provider => Managed.active
+      ? ModelProvider.byId(Platform.environment['DEN_MODEL_PROVIDER'])
+      : ModelProvider.byId(_saved['provider'] as String?);
 
   /// The models devices may ask for.
   List<String> get models {
     final p = provider;
     if (p == null) return const [];
+    if (Managed.active) return [defaultModel(p).model];
     final saved = _saved['models'];
     if (saved is List && saved.isNotEmpty) return [...saved.whereType<String>()];
     return [defaultModel(p).model, defaultModel(p, size: ModelSize.large).model];
@@ -78,6 +82,7 @@ class HubAssistant {
 
   /// The key to send: the hub's own for the assistant, or the capture reader's Claude key.
   String? get _key {
+    if (Managed.active) return Platform.environment['DEN_MODEL_KEY'];
     final s = _saved;
     if (s['key_from'] == 'capture') {
       final capture = hub.state.read('capture');
@@ -89,6 +94,7 @@ class HubAssistant {
   }
 
   Uri? get _base {
+    if (Managed.active) return null;
     final raw = _saved['base_url'];
     return raw is String ? Uri.tryParse(raw) : null;
   }
@@ -111,6 +117,7 @@ class HubAssistant {
     final p = provider;
     final policy = _policy;
     return {
+      if (Managed.active) 'managed': true,
       'provider': p?.id,
       if (p != null) 'speaker': p.speaker,
       if (p != null) 'data_goes_to': p.dataGoesTo,
@@ -144,6 +151,7 @@ class HubAssistant {
   Future<Response> configure(Request request) async {
     final signed = await auth.withBody(request, limit: 64 * 1024);
     final c = DeviceAuth.parentOf(signed.check, message: 'Only a parent\'s own phone can choose who runs the assistant.');
+    if (Managed.active) throw ApiError.denied('Den manages the model. Change access in your family settings.');
     final Object? json;
     try {
       json = jsonDecode(utf8.decode(signed.body));
@@ -280,6 +288,7 @@ class HubAssistant {
     _forwarding++;
     var answered = false;
     try {
+      await Managed.check(hub.config.publicUrl, model: true);
       String? turn = carried?.turn;
       if (kid && turn == null) {
         await usage.countFor(actor.id);

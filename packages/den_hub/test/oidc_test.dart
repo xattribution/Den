@@ -247,6 +247,10 @@ void main() {
       }
       await expectLater(check({'email': 'alex@example.com', 'email_verified': 'true', 'is_private_email': 'true'}),
           refused(OidcRefusal.relayEmail));
+      final hosted = await apple.verify(client,
+          token(also: {'email': 'x7k2@privaterelay.appleid.com', 'email_verified': 'true'}),
+          nonce: 'the-nonce', now: now, acceptPrivateRelay: true);
+      expect(hosted.email, 'x7k2@privaterelay.appleid.com');
       final who = await check({'email': 'alex@icloud.com', 'email_verified': 'true', 'is_private_email': 'false'});
       expect((who.provider, who.email), (appleProvider, 'alex@icloud.com'));
     });

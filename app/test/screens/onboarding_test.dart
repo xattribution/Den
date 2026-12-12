@@ -17,6 +17,13 @@ import '../helpers/shots.dart';
 import 'family_fakes.dart';
 
 void main() {
+  testWidgets('Managed distribution leads with an account and keeps private setup', (tester) async {
+    await shootWith(tester,'cloud_welcome_phone',const WelcomeScreen(browser:false,cloud:'https://account.example.test'),state:await empty(tester));
+    expect(find.text('Sign up or sign in'),findsOneWidget);
+    expect(find.text('Use your own server or stay offline'),findsOneWidget);
+    expect(find.text('Join your family'),findsOneWidget);
+  });
+
   testWidgets('Welcome, phone, day', (tester) async {
     await shootWith(tester, 'onboarding_welcome_phone', const WelcomeScreen(), state: await empty(tester));
   });

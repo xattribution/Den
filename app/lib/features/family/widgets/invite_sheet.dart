@@ -15,6 +15,9 @@ import '../../../design/tokens.dart';
 import '../../../design/widgets.dart';
 import '../../../design/words.dart';
 import '../../../platform/capabilities.dart';
+import '../../../platform/cloud_account.dart';
+import '../../../platform/sync/hub_api.dart';
+import '../../../platform/sync/hub_client.dart';
 import '../../../platform/sync/pairing.dart';
 import '../../../platform/web/web_app.dart';
 import '../state/trust_actions.dart';
@@ -28,8 +31,10 @@ import 'sitter_sheet.dart';
 /// key this phone made, good for a day; Today says when they're in, with That wasn't them), or,
 /// with Let them in right away off, a parent lets them in with one tap on Today. [memberId]
 /// chooses who it's for; without it the sheet asks.
-Future<void> showInviteSheet(BuildContext context, {String? memberId, bool shared = false}) =>
-    showDenSheet<void>(context, builder: (_) => InviteSheet(memberId: memberId, shared: shared));
+Future<void> showInviteSheet(BuildContext context, {String? memberId, bool shared = false}) => showDenSheet<void>(
+  context,
+  builder: (_) => InviteSheet(memberId: memberId, shared: shared),
+);
 
 class InviteSheet extends StatefulWidget {
   const InviteSheet({super.key, this.memberId, this.now, this.shared = false});
@@ -142,6 +147,53 @@ class _InviteSheetState extends State<InviteSheet> {
   }
 
   // Invoke platform sharing directly from the gesture, including on Safari.
+  Future<void> _email(InviteMessage message) async {
+    final app = DenScope.read(context);
+    final network = app.network;
+    if (network == null || _sending || message.letsIn || !_allowed(app)) return;
+    String address = '';
+    final recipient = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Email invitation'),
+        content: TextField(
+          autofocus: true,
+          keyboardType: TextInputType.emailAddress,
+          maxLength: 254,
+          decoration: const InputDecoration(
+            labelText: 'Email address',
+            helperText: 'You approve their device on Today.',
+            helperMaxLines: 2,
+          ),
+          onChanged: (v) => address = v.trim(),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, address), child: const Text('Send')),
+        ],
+      ),
+    );
+    if (!mounted || recipient == null || !identical(_message, message) || !_allowed(app) || !identical(network, app.network)) {
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _shareError = null;
+    });
+    try {
+      await HubApi(
+        network,
+      ).send('POST', '/api/v1/invites/email', secure: true, body: {'email': recipient, 'words': message.words.join(' ')});
+      if (mounted) showNote(context, 'Invitation sent to $recipient');
+    } on HubException catch (e) {
+      if (mounted) setState(() => _shareError = e.message);
+    } on Object {
+      if (mounted) setState(() => _shareError = 'Email not confirmed. Try sharing the link.');
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Future<void> _send(InviteMessage message, {Rect? origin, bool copy = false}) async {
     if (_sending || !_allowed(DenScope.read(context)) || !identical(message, _message)) return;
     if (message.expires <= (widget.now ?? DateTime.now)().millisecondsSinceEpoch) {
@@ -194,9 +246,15 @@ class _InviteSheetState extends State<InviteSheet> {
     final t = context.text;
     final member = app.memberById(_for);
     if (!app.allowsTrust(DenAction.manageFamily)) {
-      return Padding(padding: sheetPadding, child: Text('Invite from a parent’s own device.', style: t.body(c.ink)));
+      return Padding(
+        padding: sheetPadding,
+        child: Text('Invite from a parent’s own device.', style: t.body(c.ink)),
+      );
     }
-    final people = [for (final m in app.den.members) if (m.id != app.me?.id && !m.accessEndedOn(app.today)) m];
+    final people = [
+      for (final m in app.den.members)
+        if (m.id != app.me?.id && !m.accessEndedOn(app.today)) m,
+    ];
     final title = widget.shared ? 'Invite a shared display' : (member == null ? 'Invite someone' : 'Invite ${member.name}');
     final children = <Widget>[SheetHeader(title: title)];
 
@@ -231,21 +289,28 @@ class _InviteSheetState extends State<InviteSheet> {
 
     if (!widget.shared && _for != null && !_allowed(app)) {
       children.add(member == null ? Text('Choose another person.', style: t.body(c.ink2)) : AccessEndedNotice(member: member));
-      return SingleChildScrollView(padding: sheetPadding, child: Column(children: children));
+      return SingleChildScrollView(
+        padding: sheetPadding,
+        child: Column(children: children),
+      );
     }
 
     if (!widget.shared && member != null) {
       if (member.role == Role.guest) {
-        children.add(TextButton(
-          onPressed: _sending ? null : () => showUntilSheet(context, member),
-          child: Text('Sitter access · ${untilWords(member, app.formats, app.today)}'),
-        ));
+        children.add(
+          TextButton(
+            onPressed: _sending ? null : () => showUntilSheet(context, member),
+            child: Text('Sitter access · ${untilWords(member, app.formats, app.today)}'),
+          ),
+        );
       }
       if (member.role == Role.parent) {
-        children.add(Padding(
-          padding: const EdgeInsets.only(bottom: Sp.s),
-          child: Text('Only send this to ${member.name}. This invite gives parent access.', style: t.body(c.ink2)),
-        ));
+        children.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: Sp.s),
+            child: Text('Only send this to ${member.name}. This invite gives parent access.', style: t.body(c.ink2)),
+          ),
+        );
       }
       children.addAll([
         GroupCard(
@@ -265,10 +330,12 @@ class _InviteSheetState extends State<InviteSheet> {
 
     final message = _message;
     if (_loading) {
-      children.add(Padding(
-        padding: const EdgeInsets.all(Sp.l),
-        child: Text('Making the invite', style: t.body(c.ink2)),
-      ));
+      children.add(
+        Padding(
+          padding: const EdgeInsets.all(Sp.l),
+          child: Text('Making the invite', style: t.body(c.ink2)),
+        ),
+      );
     } else if (_error != null) {
       children.add(_NoInvite(message: _error!, onRetry: _load));
     } else if (message != null) {
@@ -285,7 +352,9 @@ class _InviteSheetState extends State<InviteSheet> {
     final t = context.text;
     final now = (widget.now ?? DateTime.now)();
     final expired = message.expires <= now.millisecondsSinceEpoch;
-    final until = DateFormat(message.letsIn ? "EEEE 'at' h:mm a" : 'EEEE').format(DateTime.fromMillisecondsSinceEpoch(message.expires));
+    final until = DateFormat(
+      message.letsIn ? "EEEE 'at' h:mm a" : 'EEEE',
+    ).format(DateTime.fromMillisecondsSinceEpoch(message.expires));
     final who = member?.name ?? (widget.shared ? 'the display' : 'them');
     return [
       GroupCard(
@@ -301,10 +370,7 @@ class _InviteSheetState extends State<InviteSheet> {
             const SizedBox(height: Sp.m),
             Text(expired ? 'This code ran out' : 'Their code, good until $until, once', style: t.meta(c.ink2)),
             const SizedBox(height: Sp.xs),
-            SelectableText(
-              message.code,
-              style: t.sheetTitle(expired ? c.ink3 : c.ink).copyWith(fontSize: 24),
-            ),
+            SelectableText(message.code, style: t.sheetTitle(expired ? c.ink3 : c.ink).copyWith(fontSize: 24)),
           ],
         ),
       ),
@@ -312,34 +378,51 @@ class _InviteSheetState extends State<InviteSheet> {
       if (expired)
         OutlinedButton(onPressed: _load, child: const Text('Make a new invite'))
       else if (_sent == _Sent.not) ...[
-        LayoutBuilder(builder: (context, constraints) {
-          final send = Builder(
-            builder: (button) => FilledButton.icon(
-              onPressed: _sending
-                  ? null
-                  : () {
-                      final box = button.findRenderObject() as RenderBox?;
-                      _send(message, origin: box == null ? null : box.localToGlobal(Offset.zero) & box.size);
-                    },
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-              icon: const Icon(PhosphorIconsBold.export, size: 22),
-              label: const Text('Send invite'),
-            ),
-          );
-          final copy = OutlinedButton(
-            onPressed: _sending ? null : () => _send(message, copy: true),
-            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-            child: const Text('Copy'),
-          );
-          if (constraints.maxWidth < 300 || MediaQuery.textScalerOf(context).scale(16) > 20) {
-            return Column(children: [send, const SizedBox(height: Sp.s), copy]);
-          }
-          return Row(children: [Expanded(flex: 2, child: send), const SizedBox(width: Sp.s), Expanded(child: copy)]);
-        }),
-        if (_shareError != null) ...[
-          const SizedBox(height: Sp.s),
-          Text(tidy(_shareError!), style: t.meta(c.destructive)),
-        ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final send = Builder(
+              builder: (button) => FilledButton.icon(
+                onPressed: _sending
+                    ? null
+                    : () {
+                        final box = button.findRenderObject() as RenderBox?;
+                        _send(message, origin: box == null ? null : box.localToGlobal(Offset.zero) & box.size);
+                      },
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+                icon: const Icon(PhosphorIconsBold.export, size: 22),
+                label: const Text('Send invite'),
+              ),
+            );
+            final copy = OutlinedButton(
+              onPressed: _sending ? null : () => _send(message, copy: true),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+              child: const Text('Copy'),
+            );
+            if (constraints.maxWidth < 300 || MediaQuery.textScalerOf(context).scale(16) > 20) {
+              return Column(
+                children: [
+                  send,
+                  const SizedBox(height: Sp.s),
+                  copy,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(flex: 2, child: send),
+                const SizedBox(width: Sp.s),
+                Expanded(child: copy),
+              ],
+            );
+          },
+        ),
+        if (validCloudOrigin(cloudOrigin) && !widget.shared && !message.letsIn && message.link.isScheme('https'))
+          TextButton.icon(
+            onPressed: _sending ? null : () => _email(message),
+            icon: const Icon(PhosphorIconsRegular.envelope),
+            label: const Text('Email invitation'),
+          ),
+        if (_shareError != null) ...[const SizedBox(height: Sp.s), Text(tidy(_shareError!), style: t.meta(c.destructive))],
       ] else
         GroupCard(
           padding: const EdgeInsets.all(DenLayout.cardPadding),
@@ -360,9 +443,11 @@ class _InviteSheetState extends State<InviteSheet> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        tidy(message.letsIn
-                            ? "They're in as soon as they open it. Today says so, in case it wasn't them."
-                            : "You'll get one tap on Today to let them in."),
+                        tidy(
+                          message.letsIn
+                              ? "They're in as soon as they open it. Today says so, in case it wasn't them."
+                              : "You'll get one tap on Today to let them in.",
+                        ),
                         style: t.meta(c.ink2),
                       ),
                     ],
@@ -406,4 +491,3 @@ class _NoInvite extends StatelessWidget {
     );
   }
 }
-

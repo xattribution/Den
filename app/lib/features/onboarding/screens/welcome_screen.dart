@@ -10,6 +10,7 @@ import '../../../design/mark.dart';
 import '../../../design/tokens.dart';
 import '../../../design/widgets.dart';
 import '../../../platform/capabilities.dart';
+import '../../../platform/cloud_account.dart';
 import '../../../platform/sync/pairing.dart';
 import '../../../platform/web/passkey_button.dart';
 import '../../../platform/web/passkeys.dart';
@@ -36,7 +37,9 @@ import 'home_screen_steps.dart';
 /// challenge is fetched as the page opens and armed in the page, so the tap opens the passkey
 /// sheet at once (see [PasskeyButton]).
 class WelcomeScreen extends StatefulWidget {
-  const WelcomeScreen({super.key, this.browser, this.hub, this.web, this.passkeys});
+  const WelcomeScreen({super.key, this.browser, this.hub, this.web, this.passkeys, this.cloud = cloudOrigin});
+
+  final String cloud;
 
   /// Shows the browser's choices, for tests; by default only on the web.
   final bool? browser;
@@ -159,11 +162,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         setState(() => _signingIn = true);
         final web = widget.web ?? WebApp.info;
         try {
-          final ticket = await Pairing.of(context).signInWithPasskey(
-            credential,
-            deviceName: (name) => suggestNewDeviceName(name, web.kind),
-            kind: web.kind,
-          );
+          final ticket = await Pairing.of(
+            context,
+          ).signInWithPasskey(credential, deviceName: (name) => suggestNewDeviceName(name, web.kind), kind: web.kind);
           Pairing.ticket = ticket;
           if (mounted) context.go('/welcome/waiting');
         } on PairingException catch (e) {
@@ -226,6 +227,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     if (_browser && !_settled) return ColoredBox(color: context.colors.bg, child: const SizedBox.expand());
     final web = widget.web ?? WebApp.info;
     final hub = _hub;
+    final hosted = !_browser && validCloudOrigin(widget.cloud);
     final steps = _browser && web.needsHomeScreen && !_inSafari;
     // A hub already in a family can't be started again: this browser joins it. A fresh one
     // waits for the family started here. When the hub doesn't answer, offer both.
@@ -234,7 +236,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     final passkey = !steps && _offersPasskey(hub) && _hubOffers != false;
     return DenPage(
       // A family's own address: someone here to join it or to get back in, not to set Den up.
-      title: _browser && hub != null && hub.paired ? 'Welcome to Den' : 'Set up Den',
+      title: hosted || (_browser && hub != null && hub.paired) ? 'Welcome to Den' : 'Set up Den',
       back: false,
       trailing: const DenMark(size: 44),
       bottom: passkey
@@ -256,10 +258,18 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             child: TextButton(onPressed: () => setState(() => _inSafari = true), child: const Text('Use Den in Safari instead')),
           ),
         ] else ...[
+          if (hosted) ...[
+            Text(
+              'One place for chores, plans and shopping. Start free with a parent account.',
+              style: context.text.body(context.colors.ink2),
+            ),
+            FilledButton(onPressed: () => openCloud(context, widget.cloud), child: const Text('Sign up or sign in')),
+            Text('Continue securely in your browser with Google or Apple.', style: context.text.meta(context.colors.ink2)),
+          ],
           GroupCard(
             child: Column(
               children: ruled([
-                if (canStart)
+                if (canStart && !hosted)
                   NavRow(
                     icon: PhosphorIconsRegular.houseLine,
                     label: 'Start a family',
@@ -287,6 +297,12 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   chevron: false,
                   onTap: _paste,
                 ),
+                if (hosted)
+                  NavRow(
+                    icon: PhosphorIconsRegular.houseLine,
+                    label: 'Use your own server or stay offline',
+                    onTap: () => context.go('/welcome/start'),
+                  ),
                 if (_browser && (!web.ios || web.ipad) && hub != null && hub.paired)
                   NavRow(
                     icon: PhosphorIconsRegular.browser,

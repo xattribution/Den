@@ -12,6 +12,7 @@ import '../../../design/widgets.dart';
 import '../../../platform/capabilities.dart';
 import '../../../platform/sync/pairing.dart';
 import '../../../platform/sync/server_setup.dart';
+import '../../../platform/cloud_account.dart';
 import '../../../platform/time_zone.dart';
 import '../../../platform/web/web_app.dart';
 import '../state/onboarding_actions.dart';
@@ -300,6 +301,8 @@ class _StartFamilyScreenState extends State<StartFamilyScreen> {
             actionLabel: 'Type the setup code instead',
             onAction: () => setState(() => _typeCode = true),
           )
+        else if (_adopting && _linked && validCloudOrigin(cloudOrigin))
+          const NoticeLine(icon: PhosphorIconsRegular.cloud, message: 'Your family will sync with Den automatically.')
         else if (_adopting && (_linked || _open))
           NoticeLine(icon: PhosphorIconsRegular.hardDrives, message: "${_hub!.name} joins as the family's hub")
         else if (_adopting)

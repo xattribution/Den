@@ -6,6 +6,7 @@ import '../../../platform/sync/hub_api.dart';
 class AssistantSetup {
   const AssistantSetup({
     this.provider,
+    this.managed = false,
     this.dataGoesTo,
     this.keySaved = false,
     this.keyFromCapture = false,
@@ -18,6 +19,7 @@ class AssistantSetup {
   factory AssistantSetup.fromJson(Map<String, Object?> json) {
     final month = json['this_month'] is Map ? (json['this_month']! as Map).cast<String, Object?>() : const <String, Object?>{};
     return AssistantSetup(
+      managed: json['managed'] == true,
       provider: json['provider'] as String?,
       dataGoesTo: json['data_goes_to'] as String?,
       keySaved: json['key_saved'] == true,
@@ -35,6 +37,7 @@ class AssistantSetup {
   /// "Anthropic", "OpenAI", "Google", "xAI", or "home".
   final String? dataGoesTo;
   final bool keySaved;
+  final bool managed;
 
   /// It uses the Claude key saved for reading photos.
   final bool keyFromCapture;

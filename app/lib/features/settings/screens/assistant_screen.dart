@@ -273,7 +273,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   onMore: trust && policy.kidDailyLimit < 200 ? () => _policy(_with(policy, limit: policy.kidDailyLimit + 5)) : null,
                 ),
                 _Count(
-                  label: 'Budget a month',
+                  label: setup?.managed == true ? 'Monthly spending limit' : 'Budget a month',
                   value: dollars(policy.budgetCents),
                   detail: setup == null ? null : 'About ${dollars(setup.spentCents)} of ${dollars(policy.budgetCents)} this month',
                   onLess: trust && policy.budgetCents > 100 ? () => _policy(_with(policy, budget: policy.budgetCents - 100)) : null,
@@ -314,6 +314,20 @@ class _AssistantScreenState extends State<AssistantScreen> {
         child: _hubError != null
             ? ErrorState(message: _hubError!, actionLabel: 'Try again', onAction: _load)
             : Padding(padding: const EdgeInsets.symmetric(vertical: Sp.l), child: Text('Asking the hub', style: t.body(c.ink2))),
+      );
+    }
+    if (setup.managed) {
+      return DenSection(
+        title: 'Den Plus',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: Sp.m),
+          child: Text(
+            setup.keySaved
+                ? 'Den manages the connection to ${setup.dataGoesTo ?? "the AI provider"}. Check your shared AI credits in Den account.'
+                : 'The hosted helper is unavailable. Your family settings are saved.',
+            style: t.body(c.ink),
+          ),
+        ),
       );
     }
     final current = setup.provider;

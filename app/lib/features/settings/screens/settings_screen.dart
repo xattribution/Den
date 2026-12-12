@@ -14,6 +14,7 @@ import '../../../design/motion.dart';
 import '../../../design/tokens.dart';
 import '../../../design/widgets.dart';
 import '../../../platform/capabilities.dart';
+import '../../../platform/cloud_account.dart';
 import '../../../platform/notifications/reminder_scheduler.dart';
 import '../../advanced/advanced.dart';
 import '../../advanced/screens/computer_link_screen.dart' show onComputer;
@@ -141,7 +142,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final app = context.watch(const {RecordType.subscription, RecordType.member, RecordType.connection, RecordType.familyLink, Changes.prefs, Changes.server});
+    final app = context.watch(const {
+      RecordType.subscription,
+      RecordType.member,
+      RecordType.connection,
+      RecordType.familyLink,
+      Changes.prefs,
+      Changes.server,
+    });
     final den = app.den;
     final parent = app.allows(DenAction.manageFamily);
     final web = widget.web ?? Capabilities.web;
@@ -151,7 +159,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final thing = web ? 'this browser' : 'this device';
     // Which Google or Apple account signs in as them: a parent's own, set on their own phone, in a
     // family with a hub to sign in to.
-    final signIn = den.thisDevice?.mode == DeviceMode.personal &&
+    final signIn =
+        !(web && validCloudOrigin(cloudOrigin)) &&
+        den.thisDevice?.mode == DeviceMode.personal &&
         app.allowsTrust(DenAction.manageFamily) &&
         !DemoSession.active &&
         app.network?.hubDevice != null;
@@ -170,6 +180,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         GroupCard(
           child: Column(
             children: ruled([
+              if (parent && validCloudOrigin(cloudOrigin) && !DemoSession.active)
+                NavRow(
+                  icon: PhosphorIconsRegular.userCircle,
+                  label: 'Den account',
+                  detail: 'Families, plan and support',
+                  onTap: () => openCloud(context, cloudOrigin),
+                ),
               if (parent)
                 NavRow(
                   icon: PhosphorIconsRegular.usersThree,
@@ -342,7 +359,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: !_leaving
               ? const SizedBox(width: double.infinity)
               : ConfirmPanel(
-                  message: "$name's calendar, chores and lists leave $thing, and the family's parents see $thing go. "
+                  message:
+                      "$name's calendar, chores and lists leave $thing, and the family's parents see $thing go. "
                       'Your other families stay. To come back, ask one of its parents for a new invite.',
                   confirmLabel: 'Leave $name',
                   destructive: true,

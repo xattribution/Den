@@ -1,0 +1,13 @@
+# Private pilot. Replace the names and install the matching wildcard certificates.
+# Keep access logging off for callbacks, invitations and setup links.
+accounts.example.com {
+  @internal path /internal /internal/*
+  respond @internal 404
+  reverse_proxy 127.0.0.1:9411
+}
+*.east1.families.example.com {
+  tls /etc/den/east1-chain.pem /etc/den/east1-key.pem
+  @operator path /api/v1/host /api/v1/host/* /api/v1/hub/server* /api/v1/hub/backups* /api/v1/hub/first-boot* /api/v1/hub/sign-in*
+  respond @operator 404
+  reverse_proxy 127.0.0.1:47733
+}

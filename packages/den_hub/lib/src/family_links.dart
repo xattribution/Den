@@ -13,6 +13,7 @@ import 'context.dart';
 import 'device_auth.dart';
 import 'hub.dart';
 import 'http_util.dart';
+import 'managed.dart';
 import 'log.dart';
 import 'setup.dart' show restrictToOwner;
 
@@ -370,6 +371,7 @@ class FamilyLinks implements HubService {
             if (link.status == LinkStatus.ended) {
               if (entry['ended'] != true) await _end(link.id, entry);
             } else {
+              await Managed.check(hub.config.publicUrl);
               await _syncOne(link.id, entry);
             }
           } on Object catch (e, st) {

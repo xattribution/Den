@@ -20,6 +20,7 @@ import 'gate.dart';
 import 'host.dart';
 import 'host_state.dart';
 import 'http_util.dart';
+import 'managed.dart';
 import 'ics/export.dart';
 import 'ics/feeds.dart';
 import 'family_links.dart';
@@ -436,6 +437,9 @@ class DenHub implements RoutableLog {
   Future<Response> handle(Request request) async {
     final admitted = await _admit(request);
     final found = _routes.find(admitted);
+    if (found != null && Managed.active && Managed.gated(admitted.url.pathSegments)) {
+      await Managed.check(config.publicUrl);
+    }
     if (found != null) return found.$1.handler(admitted, found.$2);
     throw ApiError.notFound();
   }

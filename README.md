@@ -6,7 +6,11 @@ The family's calendar, chores, lists and points, in one app on everyone's phone.
 
 ## Start here
 
-Den runs on one computer in your house that stays on. Everyone's phones connect to it.
+**Hosted pilot.** In a configured Den Cloud build, choose **Sign up or sign in**, then **Start family**. If you received an invitation, open it on your device. The [operator guide](docs/cloud-pilot.md) covers the pilot and remaining launch work. There is no public signup URL yet.
+
+### Run your own Den
+
+For a private setup, Den runs on one computer in your house that stays on. Everyone's phones connect to it.
 
 1. **Install Den** on the computer that stays on. Pick yours below.
 2. **Open the link Den shows you**, tap **Make your family**, and finish on your phone.
