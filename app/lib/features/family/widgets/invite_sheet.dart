@@ -154,7 +154,7 @@ class _InviteSheetState extends State<InviteSheet> {
     String address = '';
     final recipient = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: carryScope(context, (ctx) => AlertDialog(
         title: const Text('Email invitation'),
         content: TextField(
           autofocus: true,
@@ -171,7 +171,7 @@ class _InviteSheetState extends State<InviteSheet> {
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, address), child: const Text('Send')),
         ],
-      ),
+      )),
     );
     if (!mounted || recipient == null || !identical(_message, message) || !_allowed(app) || !identical(network, app.network)) {
       return;
